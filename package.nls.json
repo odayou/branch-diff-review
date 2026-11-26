@@ -1,0 +1,11 @@
+{
+  "displayName": "Branch Diff Review",
+  "description": "Review working-tree changes against a Git branch, file by file and hunk by hunk.",
+  "command.compareActiveFileWithBranch": "Branch Diff Review: Compare Active File with Branch",
+  "command.compareFileWithBranch": "Branch Diff Review: Compare with Branch",
+  "command.compareFolderWithBranch": "Branch Diff Review: Compare Folder or Project with Branch",
+  "command.nextProjectFile": "Branch Diff Review: Next Changed File",
+  "command.previousProjectFile": "Branch Diff Review: Previous Changed File",
+  "command.openProjectChanges": "Branch Diff Review: Open Changed Files",
+  "command.closeProjectDiff": "Branch Diff Review: Finish Project Comparison"
+}

@@ -1,0 +1,92 @@
+{
+  "name": "branch-diff-review",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "version": "0.1.0",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:branchDiffReview.compareActiveFileWithBranch",
+    "onCommand:branchDiffReview.compareFileWithBranch",
+    "onCommand:branchDiffReview.compareFolderWithBranch",
+    "onCommand:branchDiffReview.nextProjectFile",
+    "onCommand:branchDiffReview.previousProjectFile",
+    "onCommand:branchDiffReview.openProjectChanges",
+    "onCommand:branchDiffReview.closeProjectDiff"
+  ],
+  "main": "./out/extension.js",
+  "l10n": "./l10n",
+  "contributes": {
+    "commands": [
+      {
+        "command": "branchDiffReview.compareActiveFileWithBranch",
+        "title": "%command.compareActiveFileWithBranch%"
+      },
+      {
+        "command": "branchDiffReview.compareFileWithBranch",
+        "title": "%command.compareFileWithBranch%"
+      },
+      {
+        "command": "branchDiffReview.compareFolderWithBranch",
+        "title": "%command.compareFolderWithBranch%"
+      },
+      {
+        "command": "branchDiffReview.nextProjectFile",
+        "title": "%command.nextProjectFile%",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "branchDiffReview.previousProjectFile",
+        "title": "%command.previousProjectFile%",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "branchDiffReview.openProjectChanges",
+        "title": "%command.openProjectChanges%"
+      },
+      {
+        "command": "branchDiffReview.closeProjectDiff",
+        "title": "%command.closeProjectDiff%"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "branchDiffReview.compareFileWithBranch",
+          "when": "resourceScheme == file && !explorerResourceIsFolder",
+          "group": "navigation"
+        },
+        {
+          "command": "branchDiffReview.compareFolderWithBranch",
+          "when": "resourceScheme == file && explorerResourceIsFolder",
+          "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "branchDiffReview.compareActiveFileWithBranch",
+          "when": "resourceScheme == file",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "test": "npm run compile && node --test test/hunkDiff.test.js test/localization.test.js",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "highlight.js": "^11.11.1"
+  }
+}
