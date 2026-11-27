@@ -1,4 +1,6 @@
 import * as vscode from 'vscode'
+import { getWebviewFileFilteringScript } from './webviewFileFiltering'
+import { getWebviewFormattingScript } from './webviewFormatting'
 
 export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
   const labels = {
@@ -13,6 +15,8 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     keepWholeWorkingFile: vscode.l10n.t('Keep whole working file'),
     adoptWholeBranchFile: vscode.l10n.t('Adopt whole branch file'),
     noLinesOnThisSide: vscode.l10n.t('(no lines on this side)'),
+    insertionPoint: vscode.l10n.t('Insert branch changes here'),
+    deletionPoint: vscode.l10n.t('Deleted lines were here'),
     difference: vscode.l10n.t('Difference {0}', '{0}'),
     reviewed: vscode.l10n.t('Reviewed'),
     keepWorkingBlock: vscode.l10n.t('Keep working block'),
@@ -25,6 +29,19 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
       'All differences have been processed. This final comparison remains open.',
     ),
     noDifferenceBlocks: vscode.l10n.t('No difference blocks remain in this file.'),
+    highlightingSkipped: vscode.l10n.t(
+      'Syntax highlighting is paused for this large diff to keep the review responsive.',
+    ),
+    searchFiles: vscode.l10n.t('Filter changed files'),
+    fileListLimit: vscode.l10n.t('Showing the first {0} of {1} matches. Refine the filter to narrow the list.', '{0}', '{1}'),
+    noFilesMatch: vscode.l10n.t('No files match the filter.'),
+    copyRelativePath: vscode.l10n.t('Copy Relative Path'),
+    copyAbsolutePath: vscode.l10n.t('Copy Absolute Path'),
+    openFileInEditor: vscode.l10n.t('Open in Editor'),
+    openContainingFolder: vscode.l10n.t('Open Containing Folder'),
+    hunkProgress: vscode.l10n.t('{0}/{1} difference blocks reviewed', '{0}', '{1}'),
+    showAllLines: vscode.l10n.t('Show all {0} lines in this block', '{0}'),
+    actionNotDelivered: vscode.l10n.t('The review action could not be sent. Try again.'),
   }
   const htmlText = (text: string): string => text
     .replace(/&/g, '&amp;')
@@ -63,12 +80,24 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     .file:hover { background: var(--vscode-list-hoverBackground); }
     .file.active { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
     .file .mark { width: 14px; flex: 0 0 14px; color: var(--vscode-testing-iconPassed); }
+    #file-context-menu { position: fixed; z-index: 10; min-width: 190px; padding: 4px; background: var(--vscode-menu-background, #252526); border: 1px solid var(--vscode-menu-border, #454545); box-shadow: 0 3px 8px #0006; }
+    #file-context-menu[hidden] { display: none; }
+    #file-context-menu button { display: block; width: 100%; padding: 6px 10px; text-align: left; color: var(--vscode-menu-foreground, #cccccc); background: transparent; border: 0; }
+    #file-context-menu button:hover, #file-context-menu button:focus-visible { background: var(--vscode-menu-selectionBackground, #094771); color: var(--vscode-menu-selectionForeground, #ffffff); }
     main { min-width: 0; overflow: auto; padding: 14px 20px 36px; }
     .main-toolbar { position: sticky; top: -14px; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; background: var(--vscode-editor-background); }
     #file-title { margin: 8px 0 14px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+    #hunk-progress { margin: -8px 0 12px; color: var(--vscode-descriptionForeground); font-size: 12px; }
     #progress { color: var(--vscode-descriptionForeground); font-size: 12px; }
-    #notice { margin: 8px 0; padding: 9px 12px; border-left: 3px solid var(--vscode-testing-iconPassed); background: var(--vscode-editorWidget-background); }
+    #notice { margin: 8px 0; padding: 9px 12px; border-left: 3px solid var(--vscode-focusBorder); background: var(--vscode-editorWidget-background); }
+    #notice[data-kind="error"] { border-left-color: var(--vscode-errorForeground); }
     #notice[hidden] { display: none; }
+    #performance-notice { margin: 8px 0; color: var(--vscode-descriptionForeground); font-size: 12px; }
+    #performance-notice[hidden] { display: none; }
+    #file-search { width: 100%; margin: 0 0 8px; padding: 5px 7px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font: inherit; }
+    #file-search-hint { padding: 0 8px 7px; color: var(--vscode-descriptionForeground); font-size: 11px; }
+    .line-truncated { padding: 5px; background: var(--vscode-editorWidget-background); text-align: center; }
+    .line-truncated button { padding: 3px 8px; font-size: 11px; }
     .hunks { display: grid; gap: 16px; }
     .hunk { border: 1px solid var(--vscode-panel-border, #454545); border-radius: 4px; overflow: hidden; scroll-margin-top: 55px; }
     .hunk.resolved { opacity: .68; }
@@ -77,14 +106,18 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     .hunk-actions { display: flex; gap: 6px; }
     .hunk-actions button { padding: 3px 7px; font-size: 12px; }
     .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    .side { min-width: 0; }
+    .side { min-width: 0; overflow-x: auto; }
     .side + .side { border-left: 1px solid var(--vscode-panel-border); }
     .side-title { padding: 6px 10px; color: var(--vscode-descriptionForeground); background: var(--vscode-editor-background); border-bottom: 1px solid var(--vscode-panel-border); font-size: 11px; }
-    .line { display: flex; min-height: 20px; font: 12px/20px var(--vscode-editor-font-family, monospace); white-space: pre; }
+    .line { display: flex; width: max-content; min-width: 100%; min-height: 20px; font: 12px/20px var(--vscode-editor-font-family, monospace); white-space: pre; }
     .line.changed { background: var(--vscode-diffEditor-removedLineBackground, #5a1d1d); }
     .branch .line.changed { background: var(--vscode-diffEditor-insertedLineBackground, #1e4f2a); }
+    .line.insertion-point { background: var(--vscode-diffEditor-insertedLineBackground, #1e4f2a); border-top: 1px dashed var(--vscode-diffEditor-insertedTextBackground, #2ea04366); border-bottom: 1px dashed var(--vscode-diffEditor-insertedTextBackground, #2ea04366); }
+    .line.deletion-point { background: var(--vscode-diffEditor-removedLineBackground, #5a1d1d); border-top: 1px dashed var(--vscode-diffEditor-removedTextBackground, #f8514966); border-bottom: 1px dashed var(--vscode-diffEditor-removedTextBackground, #f8514966); }
+    .line.insertion-point .line-number, .line.deletion-point .line-number { color: var(--vscode-editor-foreground); }
+    .line.insertion-point .line-content, .line.deletion-point .line-content { color: var(--vscode-editor-foreground); font-style: italic; }
     .line-number { width: 48px; flex: 0 0 48px; padding-right: 8px; color: var(--vscode-editorLineNumber-foreground); text-align: right; user-select: none; }
-    .line-content { min-width: 0; overflow-x: auto; padding: 0 8px; }
+    .line-content { flex: 0 0 auto; overflow: visible; padding: 0 8px; }
     .hljs-comment, .hljs-quote, .hljs-doctag { color: var(--vscode-debugTokenExpression-name, #6a9955); }
     .hljs-keyword, .hljs-selector-tag, .hljs-literal { color: var(--vscode-symbolIcon-keywordForeground, #569cd6); }
     .hljs-string, .hljs-regexp, .hljs-template-variable { color: var(--vscode-debugTokenExpression-string, #ce9178); }
@@ -113,6 +146,8 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
   <div class="layout">
     <aside>
       <div class="side-heading"><span>${htmlText(labels.changedFiles)}</span><span id="progress"></span></div>
+      <input id="file-search" type="search" aria-label="${htmlText(labels.searchFiles)}" placeholder="${htmlText(labels.searchFiles)}">
+      <div id="file-search-hint"></div>
       <div id="files"></div>
     </aside>
     <main>
@@ -125,10 +160,18 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
         <button data-action="adopt-file">${htmlText(labels.adoptWholeBranchFile)}</button>
       </div>
       <div id="notice" role="status" hidden></div>
+      <div id="performance-notice" role="status" hidden></div>
       <div id="file-title"></div>
+      <div id="hunk-progress"></div>
       <div id="hunks" class="hunks"></div>
       <div id="empty-state" hidden></div>
     </main>
+  </div>
+  <div id="file-context-menu" role="menu" hidden>
+    <button role="menuitem" data-file-action="copy-relative-path">${htmlText(labels.copyRelativePath)}</button>
+    <button role="menuitem" data-file-action="copy-absolute-path">${htmlText(labels.copyAbsolutePath)}</button>
+    <button role="menuitem" data-file-action="open-file-in-editor">${htmlText(labels.openFileInEditor)}</button>
+    <button role="menuitem" data-file-action="open-containing-folder">${htmlText(labels.openContainingFolder)}</button>
   </div>
   <script nonce="${nonce}">
     const labels = ${serializedLabels};
@@ -138,13 +181,34 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     const filesNode = document.getElementById('files');
     const hunksNode = document.getElementById('hunks');
     const noticeNode = document.getElementById('notice');
+    const performanceNoticeNode = document.getElementById('performance-notice');
+    const fileSearchNode = document.getElementById('file-search');
+    const fileSearchHintNode = document.getElementById('file-search-hint');
+    const fileContextMenuNode = document.getElementById('file-context-menu');
+    const maxVisibleFiles = 100;
+    let busy = false;
+    let contextMenuFileIndex;
 
-    function format(message, ...values) {
-      return message.replace(/\{(\d+)\}/g, (match, index) => values[Number(index)] ?? match);
-    }
+    ${getWebviewFormattingScript()}
+    ${getWebviewFileFilteringScript()}
 
     function send(type, extra = {}) {
-      vscode.postMessage({ type, ...extra });
+      if (busy) return;
+      busy = true;
+      updateButtonState();
+      void vscode.postMessage({ type, ...extra }).then(delivered => {
+        if (!delivered) {
+          busy = false;
+          noticeNode.hidden = false;
+          noticeNode.textContent = labels.actionNotDelivered;
+          updateButtonState();
+        }
+      }, () => {
+        busy = false;
+        noticeNode.hidden = false;
+        noticeNode.textContent = labels.actionNotDelivered;
+        updateButtonState();
+      });
     }
 
     function moveHunk(direction) {
@@ -160,6 +224,20 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
       if (className) node.className = className;
       if (text !== undefined) node.textContent = text;
       return node;
+    }
+
+    function closeFileContextMenu() {
+      fileContextMenuNode.hidden = true;
+      contextMenuFileIndex = undefined;
+    }
+
+    function showFileContextMenu(event, index) {
+      closeFileContextMenu();
+      fileContextMenuNode.hidden = false;
+      const bounds = fileContextMenuNode.getBoundingClientRect();
+      fileContextMenuNode.style.left = Math.max(8, Math.min(event.clientX, window.innerWidth - bounds.width - 8)) + 'px';
+      fileContextMenuNode.style.top = Math.max(8, Math.min(event.clientY, window.innerHeight - bounds.height - 8)) + 'px';
+      contextMenuFileIndex = index;
     }
 
     function appendHighlightTokens(source, target) {
@@ -191,11 +269,25 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
       appendHighlightTokens(template.content, target);
     }
 
-    function renderSide(title, sideClass, before, changed, after, lineStart) {
+    function renderLine(line) {
+      const rowClass = line.marker
+        ? 'line ' + line.marker + '-point'
+        : line.changed ? 'line changed' : 'line';
+      const row = element('div', rowClass);
+      row.append(element('span', 'line-number', String(line.number)));
+      const content = element('span', 'line-content');
+      setHighlightedText(content, line.text, line.highlightedHtml);
+      row.append(content);
+      return row;
+    }
+
+    function renderSide(title, sideClass, before, changed, after, lineStart, marker) {
       const side = element('section', 'side ' + sideClass);
-      side.append(element('div', 'side-title', title));
+      const titleNode = element('div', 'side-title', title);
+      side.append(titleNode);
       const all = [
         ...before.map((line, index) => ({ ...line, changed: false, number: lineStart + index })),
+        ...(marker ? [{ text: marker.label, changed: false, marker: marker.type, number: '↳' }] : []),
         ...changed.map((line, index) => ({ ...line, changed: true, number: lineStart + before.length + index })),
         ...after.map((line, index) => ({ ...line, changed: false, number: lineStart + before.length + changed.length + index }))
       ];
@@ -203,14 +295,22 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
         side.append(element('div', 'empty', labels.noLinesOnThisSide));
         return side;
       }
-      for (const line of all) {
-        const row = element('div', line.changed ? 'line changed' : 'line');
-        row.append(element('span', 'line-number', String(line.number)));
-        const content = element('span', 'line-content');
-        setHighlightedText(content, line.text, line.highlightedHtml);
-        row.append(content);
-        side.append(row);
+      const maxInitialLines = 400;
+      if (all.length > maxInitialLines) {
+        const visibleEdge = maxInitialLines / 2;
+        const showAll = element('button', 'secondary', format(labels.showAllLines, all.length));
+        showAll.addEventListener('click', () => {
+          const allLines = document.createDocumentFragment();
+          for (const line of all) allLines.append(renderLine(line));
+          side.replaceChildren(titleNode, allLines);
+        });
+        const gap = element('div', 'line-truncated');
+        gap.append(showAll);
+        side.append(...all.slice(0, visibleEdge).map(renderLine), gap);
+        side.append(...all.slice(-visibleEdge).map(renderLine));
+        return side;
       }
+      side.append(...all.map(renderLine));
       return side;
     }
 
@@ -236,14 +336,72 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
       const columns = element('div', 'columns');
       const oldLine = hunk.oldCount === 0 ? hunk.oldStart + 1 : hunk.oldStart;
       const newLine = hunk.newCount === 0 ? hunk.newStart + 1 : hunk.newStart;
-      columns.append(renderSide(format(labels.workingTreeLine, oldLine), 'working', hunk.workingBefore, hunk.workingLines, hunk.workingAfter, hunk.workingLineStart));
-      columns.append(renderSide(format(labels.branchLine, newLine), 'branch', hunk.branchBefore, hunk.branchLines, hunk.branchAfter, hunk.branchLineStart));
+      columns.append(renderSide(
+        format(labels.workingTreeLine, oldLine),
+        'working',
+        hunk.workingBefore,
+        hunk.workingLines,
+        hunk.workingAfter,
+        hunk.workingLineStart,
+        hunk.oldCount === 0 ? { type: 'insertion', label: labels.insertionPoint } : undefined,
+      ));
+      columns.append(renderSide(
+        format(labels.branchLine, newLine),
+        'branch',
+        hunk.branchBefore,
+        hunk.branchLines,
+        hunk.branchAfter,
+        hunk.branchLineStart,
+        hunk.newCount === 0 ? { type: 'deletion', label: labels.deletionPoint } : undefined,
+      ));
       card.append(columns);
       return card;
     }
 
+    function renderFiles() {
+      if (!state) return;
+      closeFileContextMenu();
+      const { matches, visibleFiles } = filterFiles(
+        state.files,
+        fileSearchNode.value,
+        maxVisibleFiles,
+      );
+
+      fileSearchHintNode.textContent = matches.length > maxVisibleFiles
+        ? format(labels.fileListLimit, maxVisibleFiles, matches.length)
+        : matches.length === 0 ? labels.noFilesMatch : '';
+      filesNode.replaceChildren();
+      visibleFiles.forEach(file => {
+        const index = state.files.indexOf(file);
+        const button = element('button', 'file' + (index === state.currentIndex ? ' active' : ''));
+        button.title = file.path;
+        button.append(element('span', 'mark', file.handled ? '✓' : ''));
+        button.append(element('span', '', file.path));
+        button.addEventListener('click', () => send('select-file', { index }));
+        button.addEventListener('contextmenu', event => {
+          event.preventDefault();
+          event.stopPropagation();
+          showFileContextMenu(event, index);
+        });
+        filesNode.append(button);
+      });
+      updateButtonState();
+    }
+
+    function updateButtonState() {
+      document.querySelectorAll('button').forEach(button => { button.disabled = busy; });
+      if (busy || !state) return;
+      document.querySelector('[data-action="open-working-file"]').disabled = !state.workingExists;
+      document.querySelector('[data-action="save-file"]').disabled = !state.workingDirty;
+      document.querySelector('[data-action="previous-file"]').disabled = state.currentIndex === 0;
+      document.querySelector('[data-action="next-file"]').disabled = state.completed && state.currentIndex === state.files.length - 1;
+      document.querySelector('[data-action="previous-hunk"]').disabled = state.hunks.length === 0;
+      document.querySelector('[data-action="next-hunk"]').disabled = state.hunks.length === 0;
+    }
+
     function render() {
       if (!state) return;
+      busy = false;
       document.getElementById('branch').textContent = format(labels.comparingWith, state.branch);
       document.getElementById('progress').textContent = state.handledCount + '/' + state.files.length;
       document.getElementById('file-title').textContent = format(
@@ -252,23 +410,17 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
         state.currentIndex + 1,
         state.files.length,
       );
-      document.querySelector('[data-action="open-working-file"]').disabled = !state.workingExists;
-      document.querySelector('[data-action="save-file"]').disabled = !state.workingDirty;
-      document.querySelector('[data-action="previous-file"]').disabled = state.currentIndex === 0;
-      document.querySelector('[data-action="next-file"]').disabled = state.completed && state.currentIndex === state.files.length - 1;
-      document.querySelector('[data-action="previous-hunk"]').disabled = state.hunks.length === 0;
-      document.querySelector('[data-action="next-hunk"]').disabled = state.hunks.length === 0;
+      document.getElementById('hunk-progress').textContent = format(
+        labels.hunkProgress,
+        state.hunkProgress.resolved,
+        state.hunkProgress.total,
+      );
       noticeNode.hidden = !state.notice;
       noticeNode.textContent = state.notice || '';
-      filesNode.replaceChildren();
-      state.files.forEach((file, index) => {
-        const button = element('button', 'file' + (index === state.currentIndex ? ' active' : ''));
-        button.title = file.path;
-        button.append(element('span', 'mark', file.handled ? '✓' : ''));
-        button.append(element('span', '', file.path));
-        button.addEventListener('click', () => send('select-file', { index }));
-        filesNode.append(button);
-      });
+      noticeNode.dataset.kind = state.noticeSeverity || 'info';
+      performanceNoticeNode.hidden = !state.highlightingSkipped;
+      performanceNoticeNode.textContent = state.highlightingSkipped ? labels.highlightingSkipped : '';
+      renderFiles();
       hunksNode.replaceChildren();
       state.hunks.forEach((hunk, index) => hunksNode.append(renderHunk(hunk, index)));
       const empty = document.getElementById('empty-state');
@@ -277,7 +429,26 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
         ? labels.allDifferencesProcessed
         : labels.noDifferenceBlocks);
       currentHunk = Math.min(currentHunk, Math.max(state.hunks.length - 1, 0));
+      updateButtonState();
     }
+
+    fileSearchNode.addEventListener('input', renderFiles);
+    fileContextMenuNode.querySelectorAll('[data-file-action]').forEach(button => {
+      button.addEventListener('click', () => {
+        if (contextMenuFileIndex === undefined) return;
+        const index = contextMenuFileIndex;
+        const type = button.dataset.fileAction;
+        closeFileContextMenu();
+        send(type, { index });
+      });
+    });
+    document.addEventListener('click', event => {
+      if (!fileContextMenuNode.contains(event.target)) closeFileContextMenu();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') closeFileContextMenu();
+    });
+    window.addEventListener('resize', closeFileContextMenu);
 
     document.querySelectorAll('[data-action]').forEach(button => {
       button.addEventListener('click', () => {
@@ -312,6 +483,9 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
         state = event.data;
         currentHunk = 0;
         render();
+      } else if (event.data && event.data.type === 'action-complete') {
+        busy = false;
+        updateButtonState();
       }
     });
     vscode.postMessage({ type: 'ready' });

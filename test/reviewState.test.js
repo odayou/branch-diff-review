@@ -1,0 +1,26 @@
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const test = require('node:test')
+const { isStoredReviewState } = require('../out/reviewState')
+
+const validState = {
+  version: 2,
+  root: path.resolve('test-workspace'),
+  branch: 'main',
+  commit: 'abc123',
+  files: ['src/app.ts', 'README.md'],
+  index: 0,
+  handled: ['src/app.ts'],
+  completed: false,
+  resolvedHunks: { 'src/app.ts': ['signature'] },
+}
+
+test('accepts a compact, valid resumable review state', () => {
+  assert.equal(isStoredReviewState(validState), true)
+})
+
+test('rejects unsafe paths and inconsistent session indices', () => {
+  assert.equal(isStoredReviewState({ ...validState, files: ['../outside.txt'] }), false)
+  assert.equal(isStoredReviewState({ ...validState, index: 2 }), false)
+  assert.equal(isStoredReviewState({ ...validState, handled: ['missing.ts'] }), false)
+})

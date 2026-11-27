@@ -7,13 +7,19 @@ import * as vscode from 'vscode'
 import { dirname, extname, isAbsolute, join, relative, sep } from 'path'
 import hljs from 'highlight.js'
 import { DiffHunk, parseDiffHunks, replaceHunk } from './hunkDiff'
+import { isStoredReviewState, StoredReviewState } from './reviewState'
+import { canHighlightLines } from './reviewPresentation'
+import { pruneResolvedSignatures, reconcileFileProgress } from './reviewProgress'
+import { parseRevisionReferences } from './revisionReferences'
 import { getReviewHtml } from './reviewPanel'
 
 const execFileAsync = promisify(execFile)
+const REVIEW_STATE_KEY = 'branchDiffReview.lastReview'
 const revisionContents = new Map<string, string>()
 const revisionMeta = new Map<string, RevisionMeta>()
 const resolvedHunks = new Map<string, Set<string>>()
 const projectSessions = new Map<string, ProjectSession>()
+let reviewStateStore: vscode.Memento | undefined
 
 interface RevisionMeta {
   status: 'M' | 'A' | 'D' | 'T'
@@ -36,6 +42,7 @@ interface ProjectSession {
   panel?: vscode.WebviewPanel
   currentRevisionId?: string
   notice?: string
+  noticeSeverity?: 'info' | 'error'
 }
 
 type GitCommandError = Error & {
@@ -115,15 +122,40 @@ async function getWorkingContent(fileUri: vscode.Uri): Promise<string> {
   return document?.getText() || ''
 }
 
-function highlightLines(lines: string[], language: string): { text: string; highlightedHtml?: string }[] {
-  if (!language || !hljs.getLanguage(language)) return lines.map(text => ({ text }))
+function highlightLines(
+  lines: string[],
+  language: string | undefined,
+): { text: string; highlightedHtml?: string }[] {
+  if (!language) return lines.map(text => ({ text }))
   return lines.map(text => ({
     text,
     highlightedHtml: hljs.highlight(text, { language, ignoreIllegals: true }).value,
   }))
 }
 
-async function sendReviewState(session: ProjectSession): Promise<void> {
+async function persistReviewSession(session: ProjectSession): Promise<void> {
+  if (!reviewStateStore) throw new Error(vscode.l10n.t('Review storage is not initialized.'))
+  const resolved: Record<string, string[]> = {}
+  for (const [gitPath, revisionId] of session.revisions) {
+    const signatures = resolvedHunks.get(revisionId)
+    if (signatures?.size) resolved[gitPath] = [...signatures]
+  }
+  const stored: StoredReviewState = {
+    version: 2,
+    root: session.root,
+    branch: session.branch,
+    commit: session.commit,
+    files: [...session.files],
+    index: session.index,
+    handled: [...session.handled],
+    completed: session.completed,
+    resolvedHunks: resolved,
+  }
+  await reviewStateStore.update(REVIEW_STATE_KEY, stored)
+}
+
+async function sendReviewState(session: ProjectSession, knownHunks?: DiffHunk[]): Promise<void> {
+  cancelPendingDocumentRefresh()
   const panel = session.panel
   const revisionId = session.currentRevisionId
   if (!panel || !revisionId) return
@@ -136,19 +168,48 @@ async function sendReviewState(session: ProjectSession): Promise<void> {
 
   const workingDocument = await getWorkingDocument(fileUri)
   const workingContent = workingDocument?.getText() || ''
-  const hunks = await calculateDiffHunks(session.root, workingContent, branchContent)
+  const hunks = knownHunks || await calculateDiffHunks(session.root, workingContent, branchContent)
   const resolved = resolvedHunks.get(revisionId) || new Set<string>()
+  pruneResolvedSignatures(resolved, hunks.map(hunk => hunk.signature))
+  resolvedHunks.set(revisionId, resolved)
   const language = extname(gitPath).slice(1).toLowerCase()
-  if (!hunks.length && !session.handled.has(gitPath)) {
-    session.handled.add(gitPath)
+  const highlightLanguage = hljs.getLanguage(language) ? language : undefined
+  const highlightGroups: string[][] = []
+  for (const hunk of hunks) {
+    highlightGroups.push(
+      hunk.workingBefore,
+      hunk.workingLines,
+      hunk.workingAfter,
+      hunk.branchBefore,
+      hunk.branchLines,
+      hunk.branchAfter,
+    )
+  }
+  const highlightingSkipped = Boolean(highlightLanguage && !canHighlightLines(highlightGroups))
+  const activeHighlightLanguage = highlightingSkipped ? undefined : highlightLanguage
+  const progressChange = reconcileFileProgress(
+    gitPath,
+    hunks.map(hunk => hunk.signature),
+    resolved,
+    session.handled,
+  )
+  if (progressChange === 'reopened') {
+    session.completed = false
+    session.notice = vscode.l10n.t('New changes were detected in {0}; the file is back in review.', gitPath)
+    if (activeProjectSessionId === session.id) updateProjectStatusBar(session)
+  }
+  if (progressChange === 'processed') {
     await finishReviewIfComplete(session)
-    if (!session.completed) session.notice = vscode.l10n.t('No differences remain in {0}.', gitPath)
+    if (!hunks.length && !session.completed) {
+      session.notice = vscode.l10n.t('No differences remain in {0}.', gitPath)
+    }
   }
   const files = session.files.map((path, index) => ({
     path,
     handled: session.handled.has(path),
     current: index === session.index,
   }))
+  const resolvedCount = hunks.filter(hunk => resolved.has(hunk.signature)).length
 
   await panel.webview.postMessage({
     type: 'state',
@@ -160,18 +221,27 @@ async function sendReviewState(session: ProjectSession): Promise<void> {
     workingDirty: workingDocument?.isDirty || false,
     handledCount: session.handled.size,
     completed: session.completed,
+    hunkProgress: { resolved: resolvedCount, total: hunks.length },
     notice: session.notice,
+    noticeSeverity: session.noticeSeverity,
+    highlightingSkipped,
     hunks: hunks.map(hunk => ({
       ...hunk,
-      workingBefore: highlightLines(hunk.workingBefore, language),
-      workingLines: highlightLines(hunk.workingLines, language),
-      workingAfter: highlightLines(hunk.workingAfter, language),
-      branchBefore: highlightLines(hunk.branchBefore, language),
-      branchLines: highlightLines(hunk.branchLines, language),
-      branchAfter: highlightLines(hunk.branchAfter, language),
+      workingBefore: highlightLines(hunk.workingBefore, activeHighlightLanguage),
+      workingLines: highlightLines(hunk.workingLines, activeHighlightLanguage),
+      workingAfter: highlightLines(hunk.workingAfter, activeHighlightLanguage),
+      branchBefore: highlightLines(hunk.branchBefore, activeHighlightLanguage),
+      branchLines: highlightLines(hunk.branchLines, activeHighlightLanguage),
+      branchAfter: highlightLines(hunk.branchAfter, activeHighlightLanguage),
       resolved: resolved.has(hunk.signature),
     })),
   })
+  try {
+    await persistReviewSession(session)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    void vscode.window.showErrorMessage(vscode.l10n.t('Could not save the review progress: {0}', detail))
+  }
 }
 
 async function createReviewPanel(session: ProjectSession): Promise<void> {
@@ -182,12 +252,18 @@ async function createReviewPanel(session: ProjectSession): Promise<void> {
 
   const panel = vscode.window.createWebviewPanel(
     'branchDiffReview.review',
-    'Branch Diff Review',
+    vscode.l10n.t('Branch Diff Review'),
     vscode.ViewColumn.One,
     { enableScripts: true, retainContextWhenHidden: true, enableFindWidget: true },
   )
   session.panel = panel
-  panel.webview.onDidReceiveMessage(message => handleReviewMessage(session, message))
+  let messageQueue = Promise.resolve()
+  panel.webview.onDidReceiveMessage(message => {
+    messageQueue = messageQueue.then(() => handleReviewMessage(session, message)).catch(error => {
+      const detail = error instanceof Error ? error.message : String(error)
+      void vscode.window.showErrorMessage(vscode.l10n.t('Branch Diff Review: {0}', detail))
+    })
+  })
   panel.onDidDispose(() => {
     session.panel = undefined
     projectSessions.delete(session.id)
@@ -276,8 +352,9 @@ async function processSessionHunk(
   resolved.add(hunk.signature)
   resolvedHunks.set(revisionId, resolved)
 
-  const updatedContent = await getWorkingContent(fileUri)
-  const remainingHunks = await calculateDiffHunks(session.root, updatedContent, branchContent)
+  const remainingHunks = action === 'keepWorking'
+    ? hunks
+    : await calculateDiffHunks(session.root, await getWorkingContent(fileUri), branchContent)
   if (remainingHunks.every(candidate => resolved.has(candidate.signature))) {
     session.handled.add(gitPath)
     await finishReviewIfComplete(session)
@@ -285,7 +362,7 @@ async function processSessionHunk(
       session.notice = vscode.l10n.t('All difference blocks in {0} have been processed.', gitPath)
     }
   }
-  await sendReviewState(session)
+  await sendReviewState(session, remainingHunks)
 }
 
 async function applyWholeFile(session: ProjectSession, side: 'working' | 'branch'): Promise<void> {
@@ -297,6 +374,24 @@ async function applyWholeFile(session: ProjectSession, side: 'working' | 'branch
   const branchContent = revisionContents.get(revisionId)
   if (!meta || branchContent === undefined) {
     throw new Error(vscode.l10n.t('Review data is unavailable.'))
+  }
+
+  if (side === 'branch') {
+    const confirmationMessage = meta.status === 'A'
+      ? vscode.l10n.t('Adopting the branch version will delete the working-only file "{0}". Continue?', gitPath)
+      : meta.status === 'D'
+        ? vscode.l10n.t('Adopting the branch version will restore the missing file "{0}". Continue?', gitPath)
+        : vscode.l10n.t('Adopting the branch version will replace the entire working file "{0}". Continue?', gitPath)
+    const confirmation = await vscode.window.showWarningMessage(
+      confirmationMessage,
+      { modal: true },
+      vscode.l10n.t('Adopt branch version'),
+    )
+    if (confirmation !== vscode.l10n.t('Adopt branch version')) {
+      session.notice = vscode.l10n.t('Whole-file adoption was cancelled.')
+      await sendReviewState(session)
+      return
+    }
   }
 
   if (side === 'working') {
@@ -348,11 +443,24 @@ async function applyWholeFile(session: ProjectSession, side: 'working' | 'branch
   await sendReviewState(session)
 }
 
+function getReviewFilePath(session: ProjectSession, index: unknown): string {
+  if (
+    typeof index !== 'number'
+    || !Number.isInteger(index)
+    || index < 0
+    || index >= session.files.length
+  ) {
+    throw new Error(vscode.l10n.t('No file is selected in this review.'))
+  }
+  return session.files[index]
+}
+
 async function handleReviewMessage(session: ProjectSession, message: unknown): Promise<void> {
   if (!message || typeof message !== 'object' || !('type' in message) || typeof message.type !== 'string') return
   const data = message as { type: string; index?: unknown; signature?: unknown }
   try {
     session.notice = undefined
+    session.noticeSeverity = undefined
     switch (data.type) {
       case 'ready':
         await sendReviewState(session)
@@ -362,6 +470,41 @@ async function handleReviewMessage(session: ProjectSession, message: unknown): P
           await openProjectFile(session, data.index)
         }
         break
+      case 'copy-relative-path': {
+        const gitPath = getReviewFilePath(session, data.index)
+        const fileUri = vscode.Uri.file(join(session.root, ...gitPath.split('/')))
+        await vscode.env.clipboard.writeText(relative(session.root, fileUri.fsPath))
+        void vscode.window.showInformationMessage(vscode.l10n.t('Copied path to clipboard.'))
+        await session.panel?.webview.postMessage({ type: 'action-complete' })
+        break
+      }
+      case 'copy-absolute-path': {
+        const gitPath = getReviewFilePath(session, data.index)
+        const fileUri = vscode.Uri.file(join(session.root, ...gitPath.split('/')))
+        await vscode.env.clipboard.writeText(fileUri.fsPath)
+        void vscode.window.showInformationMessage(vscode.l10n.t('Copied path to clipboard.'))
+        await session.panel?.webview.postMessage({ type: 'action-complete' })
+        break
+      }
+      case 'open-file-in-editor': {
+        const gitPath = getReviewFilePath(session, data.index)
+        await vscode.commands.executeCommand(
+          'vscode.open',
+          vscode.Uri.file(join(session.root, ...gitPath.split('/'))),
+          { viewColumn: vscode.ViewColumn.Beside, preview: false },
+        )
+        await session.panel?.webview.postMessage({ type: 'action-complete' })
+        break
+      }
+      case 'open-containing-folder': {
+        const gitPath = getReviewFilePath(session, data.index)
+        await vscode.commands.executeCommand(
+          'revealFileInOS',
+          vscode.Uri.file(join(session.root, ...gitPath.split('/'))),
+        )
+        await session.panel?.webview.postMessage({ type: 'action-complete' })
+        break
+      }
       case 'previous-file':
         await openProjectFile(session, session.index - 1)
         break
@@ -410,6 +553,7 @@ async function handleReviewMessage(session: ProjectSession, message: unknown): P
           vscode.Uri.file(join(session.root, ...session.files[session.index].split('/'))),
           { viewColumn: vscode.ViewColumn.Beside, preview: false },
         )
+        await sendReviewState(session)
         break
       case 'save-file': {
         const document = await getWorkingDocument(
@@ -431,40 +575,49 @@ async function handleReviewMessage(session: ProjectSession, message: unknown): P
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     session.notice = vscode.l10n.t('Error: {0}', detail)
+    session.noticeSeverity = 'error'
     await sendReviewState(session)
     void vscode.window.showErrorMessage(vscode.l10n.t('Branch Diff Review: {0}', detail))
   }
 }
 
-async function selectBranch(
+async function selectReference(
   repositoryRoot: string,
   target: 'file' | 'project',
 ): Promise<{ branch: string; commit: string } | undefined> {
-  const branchOutput = await runGit(repositoryRoot, [
+  const referenceOutput = await runGit(repositoryRoot, [
     'for-each-ref',
-    '--format=%(refname:short)',
+    '--format=%(refname)',
     'refs/heads',
     'refs/remotes',
+    'refs/tags',
   ])
-  const branches = branchOutput
-    .split(/\r?\n/)
-    .map(branch => branch.trim())
-    .filter(branch => branch && !branch.endsWith('/HEAD'))
+  const references = parseRevisionReferences(referenceOutput)
 
-  if (!branches.length) {
-    throw new Error(vscode.l10n.t('No local or remote-tracking branches were found.'))
+  if (!references.length) {
+    throw new Error(vscode.l10n.t('No local or remote-tracking branches or tags were found.'))
   }
 
   const targetLabel = vscode.l10n.t(target)
-  const branch = await vscode.window.showQuickPick(branches, {
-    placeHolder: vscode.l10n.t('Select a branch to compare the {0} with', targetLabel),
-    matchOnDescription: true,
-  })
-  if (!branch) return undefined
+  const selected = await vscode.window.showQuickPick(
+    references.map(reference => ({
+      label: reference.name,
+      description: vscode.l10n.t(reference.kind),
+      reference,
+    })),
+    {
+      placeHolder: vscode.l10n.t('Select a branch or tag to compare the {0} with', targetLabel),
+      matchOnDescription: true,
+    },
+  )
+  if (!selected) return undefined
 
   const commit = (
-    await runGit(repositoryRoot, ['rev-parse', '--verify', `${branch}^{commit}`])
+    await runGit(repositoryRoot, ['rev-parse', '--verify', `${selected.reference.ref}^{commit}`])
   ).trim()
+  const branch = selected.reference.kind === 'tag'
+    ? vscode.l10n.t('Tag: {0}', selected.reference.name)
+    : selected.reference.name
   return { branch, commit }
 }
 
@@ -480,13 +633,19 @@ async function openProjectFile(session: ProjectSession, requestedIndex: number):
   if (index < 0) index = 0
   if (index >= session.files.length) index = session.files.length - 1
   session.index = index
+  session.notice = undefined
+  session.noticeSeverity = undefined
 
   const gitPath = session.files[index]
   const fileUri = vscode.Uri.file(join(session.root, ...gitPath.split('/')))
-  const status = await getProjectFileStatus(session, gitPath)
+  let revisionId = session.revisions.get(gitPath)
+  const existingMeta = revisionId ? revisionMeta.get(revisionId) : undefined
+  const status = await getProjectFileStatus(session, gitPath, existingMeta)
   let branchContent = ''
   if (status !== 'A') {
-    branchContent = await runGit(session.root, ['show', `${session.commit}:${gitPath}`])
+    branchContent = revisionId && revisionContents.has(revisionId)
+      ? revisionContents.get(revisionId)!
+      : await runGit(session.root, ['show', `${session.commit}:${gitPath}`])
   }
 
   if (branchContent.includes('\0')) {
@@ -495,7 +654,6 @@ async function openProjectFile(session: ProjectSession, requestedIndex: number):
     return
   }
 
-  let revisionId = session.revisions.get(gitPath)
   if (!revisionId) {
     revisionId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
     session.revisions.set(gitPath, revisionId)
@@ -518,6 +676,12 @@ async function openProjectFile(session: ProjectSession, requestedIndex: number):
 
 let activeProjectSessionId: string | undefined
 let projectStatusBar: vscode.StatusBarItem | undefined
+let pendingDocumentRefresh: ReturnType<typeof setTimeout> | undefined
+
+function cancelPendingDocumentRefresh(): void {
+  if (pendingDocumentRefresh) clearTimeout(pendingDocumentRefresh)
+  pendingDocumentRefresh = undefined
+}
 
 function updateProjectStatusBar(session: ProjectSession): void {
   if (!projectStatusBar) {
@@ -542,6 +706,7 @@ function updateProjectStatusBar(session: ProjectSession): void {
 async function getProjectFileStatus(
   session: ProjectSession,
   gitPath: string,
+  cachedMeta?: RevisionMeta,
 ): Promise<'M' | 'A' | 'D' | 'T'> {
   const abs = vscode.Uri.file(join(session.root, ...gitPath.split('/')))
   let workingExists = true
@@ -554,12 +719,22 @@ async function getProjectFileStatus(
       throw error
     }
   }
-  try {
-    await runGit(session.root, ['cat-file', '-e', `${session.commit}:${gitPath}`])
-  } catch {
-    return workingExists ? 'A' : 'D'
-  }
-  return workingExists ? 'M' : 'D'
+  const branchHasFile = cachedMeta
+    ? cachedMeta.status !== 'A'
+    : (await runGit(session.root, [
+      '--literal-pathspecs',
+      'ls-tree',
+      '-r',
+      '--name-only',
+      session.commit,
+      '--',
+      gitPath,
+    ]))
+      .split(/\r?\n/)
+      .includes(gitPath)
+  return workingExists
+    ? branchHasFile ? 'M' : 'A'
+    : branchHasFile ? 'D' : 'A'
 }
 
 async function compareFolderWithBranch(folderUri: vscode.Uri): Promise<void> {
@@ -572,7 +747,7 @@ async function compareFolderWithBranch(folderUri: vscode.Uri): Promise<void> {
     const stat = await vscode.workspace.fs.stat(folderUri)
     const startPath = stat.type === vscode.FileType.Directory ? folderUri.fsPath : dirname(folderUri.fsPath)
     const root = (await runGit(startPath, ['rev-parse', '--show-toplevel'])).trim()
-    const selection = await selectBranch(root, 'project')
+    const selection = await selectReference(root, 'project')
     if (!selection) return
 
     let scopePath = relative(root, stat.type === vscode.FileType.Directory ? folderUri.fsPath : dirname(folderUri.fsPath))
@@ -600,7 +775,7 @@ async function compareFolderWithBranch(folderUri: vscode.Uri): Promise<void> {
 
     const textFiles: string[] = []
     for (const gitPath of files) {
-      const fileUri = vscode.Uri.file(`${root}/${gitPath.split('/').join('/')}`)
+      const fileUri = vscode.Uri.file(join(root, ...gitPath.split('/')))
       try {
         const content = await vscode.workspace.fs.readFile(fileUri)
         if (content.includes(0)) continue
@@ -669,14 +844,14 @@ async function compareFileWithBranch(fileUri: vscode.Uri): Promise<void> {
       throw new Error(vscode.l10n.t('The selected file is not inside the Git working tree.'))
     }
 
-    const selection = await selectBranch(repositoryRoot, 'file')
+    const selection = await selectReference(repositoryRoot, 'file')
     if (!selection) return
     const { branch, commit } = selection
     const gitPath = relativePath.split(sep).join('/')
     try {
       await runGit(repositoryRoot, ['cat-file', '-e', `${commit}:${gitPath}`])
     } catch {
-      throw new Error(vscode.l10n.t('"{0}" does not exist on branch "{1}".', gitPath, branch))
+      throw new Error(vscode.l10n.t('"{0}" does not exist in reference "{1}".', gitPath, branch))
     }
     const content = await runGit(repositoryRoot, ['show', `${commit}:${gitPath}`])
 
@@ -704,8 +879,77 @@ async function compareFileWithBranch(fileUri: vscode.Uri): Promise<void> {
   }
 }
 
+async function resumeLastReview(): Promise<void> {
+  const saved = reviewStateStore?.get<unknown>(REVIEW_STATE_KEY)
+  if (saved === undefined) {
+    void vscode.window.showInformationMessage(vscode.l10n.t('No saved review is available for this workspace.'))
+    return
+  }
+  if (!isStoredReviewState(saved)) {
+    void vscode.window.showErrorMessage(vscode.l10n.t('The saved review state is invalid and cannot be resumed.'))
+    return
+  }
+
+  const activeSession = activeProjectSessionId
+    ? projectSessions.get(activeProjectSessionId)
+    : undefined
+  if (activeSession?.panel) {
+    activeSession.panel.reveal(vscode.ViewColumn.One)
+    return
+  }
+
+  try {
+    await runGit(saved.root, ['cat-file', '-e', `${saved.commit}^{commit}`])
+    const sessionId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const session: ProjectSession = {
+      id: sessionId,
+      root: saved.root,
+      branch: saved.branch,
+      commit: saved.commit,
+      files: [...saved.files],
+      index: saved.index,
+      handled: new Set(saved.handled),
+      completed: saved.completed,
+      revisions: new Map<string, string>(),
+    }
+
+    for (const gitPath of session.files) {
+      const revisionId = `${sessionId}-${Math.random().toString(36).slice(2)}`
+      session.revisions.set(gitPath, revisionId)
+      resolvedHunks.set(revisionId, new Set(saved.resolvedHunks[gitPath] || []))
+    }
+    projectSessions.set(sessionId, session)
+    activeProjectSessionId = sessionId
+    await openProjectFile(session, session.index)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    void vscode.window.showErrorMessage(vscode.l10n.t('Could not resume the saved review: {0}', detail))
+  }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
+  reviewStateStore = context.workspaceState
   context.subscriptions.push(
+    vscode.workspace.onDidChangeTextDocument(event => {
+      if (!activeProjectSessionId) return
+      const session = projectSessions.get(activeProjectSessionId)
+      if (!session?.panel) return
+      const gitPath = session.files[session.index]
+      const fileUri = vscode.Uri.file(join(session.root, ...gitPath.split('/')))
+      if (event.document.uri.toString() !== fileUri.toString()) return
+
+      cancelPendingDocumentRefresh()
+      pendingDocumentRefresh = setTimeout(() => {
+        pendingDocumentRefresh = undefined
+        void sendReviewState(session).catch(error => {
+          const detail = error instanceof Error ? error.message : String(error)
+          void vscode.window.showErrorMessage(vscode.l10n.t('Branch Diff Review: {0}', detail))
+        })
+      }, 400)
+    }),
+  )
+  context.subscriptions.push(
+    vscode.commands.registerCommand('branchDiffReview.resumeLastReview', resumeLastReview),
     vscode.commands.registerCommand(
       'branchDiffReview.nextProjectFile',
       async () => {

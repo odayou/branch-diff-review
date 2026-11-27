@@ -1,3 +1,5 @@
+import { createHash } from 'crypto'
+
 export interface DiffHunk {
   oldStart: number
   oldCount: number
@@ -41,7 +43,9 @@ export function parseDiffHunks(
     const newAfterIndex = newIndex + newCount
     const contextBefore = workingLines[oldIndex - 1] || ''
     const contextAfter = workingLines[oldIndex + oldCount] || ''
-    const signature = JSON.stringify([oldBlock, newBlock, contextBefore, contextAfter])
+    const signature = createHash('sha256')
+      .update(JSON.stringify([oldBlock, newBlock, contextBefore, contextAfter]))
+      .digest('hex')
     const preview = [
       oldBlock.length ? `Working: ${previewLines(oldBlock)}` : 'Working: (no lines)',
       newBlock.length ? `Branch: ${previewLines(newBlock)}` : 'Branch: (no lines)',

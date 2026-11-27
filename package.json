@@ -5,13 +5,14 @@
   "version": "0.1.0",
   "publisher": "local",
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.73.0"
   },
   "categories": [
     "Other"
   ],
   "activationEvents": [
     "onCommand:branchDiffReview.compareActiveFileWithBranch",
+    "onCommand:branchDiffReview.resumeLastReview",
     "onCommand:branchDiffReview.compareFileWithBranch",
     "onCommand:branchDiffReview.compareFolderWithBranch",
     "onCommand:branchDiffReview.nextProjectFile",
@@ -22,10 +23,29 @@
   "main": "./out/extension.js",
   "l10n": "./l10n",
   "contributes": {
+    "configuration": {
+      "title": "%configuration.title%",
+      "properties": {
+        "branchDiffReview.showExplorerContextMenu": {
+          "type": "boolean",
+          "default": true,
+          "description": "%configuration.showExplorerContextMenu%"
+        },
+        "branchDiffReview.showEditorTitleAction": {
+          "type": "boolean",
+          "default": true,
+          "description": "%configuration.showEditorTitleAction%"
+        }
+      }
+    },
     "commands": [
       {
         "command": "branchDiffReview.compareActiveFileWithBranch",
         "title": "%command.compareActiveFileWithBranch%"
+      },
+      {
+        "command": "branchDiffReview.resumeLastReview",
+        "title": "%command.resumeLastReview%"
       },
       {
         "command": "branchDiffReview.compareFileWithBranch",
@@ -58,19 +78,19 @@
       "explorer/context": [
         {
           "command": "branchDiffReview.compareFileWithBranch",
-          "when": "resourceScheme == file && !explorerResourceIsFolder",
+          "when": "resourceScheme == file && !explorerResourceIsFolder && config.branchDiffReview.showExplorerContextMenu",
           "group": "navigation"
         },
         {
           "command": "branchDiffReview.compareFolderWithBranch",
-          "when": "resourceScheme == file && explorerResourceIsFolder",
+          "when": "resourceScheme == file && explorerResourceIsFolder && config.branchDiffReview.showExplorerContextMenu",
           "group": "navigation"
         }
       ],
       "editor/title": [
         {
           "command": "branchDiffReview.compareActiveFileWithBranch",
-          "when": "resourceScheme == file",
+          "when": "resourceScheme == file && config.branchDiffReview.showEditorTitleAction",
           "group": "navigation"
         }
       ]
@@ -78,10 +98,13 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
-    "test": "npm run compile && node --test test/hunkDiff.test.js test/localization.test.js",
+    "test": "npm run compile && node --test test/hunkDiff.test.js test/localization.test.js test/reviewState.test.js test/reviewPresentation.test.js test/reviewProgress.test.js test/revisionReferences.test.js test/webviewFormatting.test.js test/webviewFileFiltering.test.js",
+    "vscode:prepublish": "npm run compile",
+    "package:vsix": "vsce package",
     "watch": "tsc -watch -p ./"
   },
   "devDependencies": {
+    "@vscode/vsce": "^2.32.0",
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
     "typescript": "^5.3.3"

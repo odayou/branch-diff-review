@@ -1,0 +1,9 @@
+.vscode/**
+.vscode-test/**
+src/**
+test/**
+PROJECT.md
+.gitignore
+package-lock.json
+*.vsix
+**/*.map
