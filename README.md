@@ -28,6 +28,8 @@ npm test
 npm run package:vsix
 ```
 
+Development, tests, and VSIX packaging were verified with Node.js v18.20.2.
+
 The generated `.vsix` file is written to the project folder. Before publishing to the Marketplace, create a publisher account and replace the placeholder `publisher` value in `package.json` with its exact Marketplace ID. Repository and MIT license metadata are configured; verify the copyright holder in `LICENSE` is correct.
 
 ## Features
