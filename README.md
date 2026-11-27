@@ -28,7 +28,7 @@ npm test
 npm run package:vsix
 ```
 
-The generated `.vsix` file is written to the project folder. Before publishing to the Marketplace, replace the placeholder `publisher` value in `package.json` with the ID of your Marketplace publisher and add the chosen license and repository metadata.
+The generated `.vsix` file is written to the project folder. Before publishing to the Marketplace, create a publisher account and replace the placeholder `publisher` value in `package.json` with its exact Marketplace ID. Repository and MIT license metadata are configured; verify the copyright holder in `LICENSE` is correct.
 
 ## Features
 
@@ -60,6 +60,10 @@ For responsiveness, syntax highlighting is skipped when a file's visible differe
 The review panel keeps changed files and navigation visible beside the difference blocks. Difference-block actions are next to the corresponding side-by-side block; whole-file actions are separate. Keeping a working block does not change file contents; it marks that block reviewed for the current comparison.
 When every project file has been reviewed or processed, the extension announces completion and leaves the final review panel open.
 Explorer context-menu actions and the editor-title compare action are enabled by default and can be hidden independently with `branchDiffReview.showExplorerContextMenu` and `branchDiffReview.showEditorTitleAction`. Command Palette commands remain available.
+
+## License
+
+This project is distributed under the MIT License. See [LICENSE](./LICENSE).
 
 ## Debug the extension
 
@@ -98,6 +102,5 @@ Run focused tests for difference-block selection and replacement:
 npm test
 ```
 
-For manual behavior checks, use a disposable Git repository and verify file comparison, folder/project navigation, per-block and whole-file actions, no-difference and completion messages, and binary-file skipping. See [PROJECT.md](./PROJECT.md) for the full acceptance criteria and checklist.
+For manual behavior checks, use a disposable Git repository and verify file comparison, folder/project navigation, per-block and whole-file actions, no-difference and completion messages, and binary-file skipping.
 
-Git must be installed and available on `PATH`.

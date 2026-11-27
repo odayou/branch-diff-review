@@ -4,6 +4,12 @@
   "description": "%description%",
   "version": "0.1.0",
   "publisher": "local",
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/odayou/branch-diff-review.git"
+  },
+  "license": "MIT",
   "engines": {
     "vscode": "^1.73.0"
   },
@@ -104,12 +110,15 @@
     "watch": "tsc -watch -p ./"
   },
   "devDependencies": {
-    "@vscode/vsce": "^2.32.0",
+    "@vscode/vsce": "2.24.0",
     "@types/node": "^20.11.0",
-    "@types/vscode": "^1.85.0",
+    "@types/vscode": "1.73.0",
     "typescript": "^5.3.3"
   },
   "dependencies": {
     "highlight.js": "^11.11.1"
+  },
+  "overrides": {
+    "cheerio": "1.0.0-rc.12"
   }
 }
