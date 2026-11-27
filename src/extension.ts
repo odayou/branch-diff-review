@@ -12,13 +12,23 @@ import { canHighlightLines } from './reviewPresentation'
 import { pruneResolvedSignatures, reconcileFileProgress } from './reviewProgress'
 import { parseRevisionReferences } from './revisionReferences'
 import { getReviewHtml } from './reviewPanel'
+import { selectDefaultProjectFolder } from './projectScope'
+import {
+  findMergeConflictRegions,
+  getUnresolvedMergeConflictCount,
+  MergeConflictChoice,
+  parseUnmergedIndexEntries,
+  resolveMergeConflict,
+} from './mergeConflicts'
+import { getMergeResolutionHtml } from './mergeResolutionPanel'
 
 const execFileAsync = promisify(execFile)
-const REVIEW_STATE_KEY = 'branchDiffReview.lastReview'
+const REVIEW_STATE_KEY = 'gitDiffReview.lastReview'
 const revisionContents = new Map<string, string>()
 const revisionMeta = new Map<string, RevisionMeta>()
 const resolvedHunks = new Map<string, Set<string>>()
 const projectSessions = new Map<string, ProjectSession>()
+const mergeResolutionSessions = new Map<string, MergeResolutionSession>()
 let reviewStateStore: vscode.Memento | undefined
 
 interface RevisionMeta {
@@ -41,6 +51,28 @@ interface ProjectSession {
   revisions: Map<string, string>
   panel?: vscode.WebviewPanel
   currentRevisionId?: string
+  notice?: string
+  noticeSeverity?: 'info' | 'error'
+}
+
+interface MergeResolutionFile {
+  path: string
+  loaded: boolean
+  resolved: boolean
+  unsupported?: boolean
+  baseContent?: string
+  currentContent?: string
+  incomingContent?: string
+  originalWorkingContent?: string
+  originalWorkingExists?: boolean
+  draftContent?: string
+}
+
+interface MergeResolutionSession {
+  root: string
+  files: MergeResolutionFile[]
+  index: number
+  panel?: vscode.WebviewPanel
   notice?: string
   noticeSeverity?: 'info' | 'error'
 }
@@ -76,7 +108,7 @@ async function calculateDiffHunks(
   workingContent: string,
   branchContent: string,
 ): Promise<DiffHunk[]> {
-  const tempDirectory = await mkdtemp(join(tmpdir(), 'branch-diff-review-'))
+  const tempDirectory = await mkdtemp(join(tmpdir(), 'git-diff-review-'))
   const workingPath = join(tempDirectory, 'working.txt')
   const branchPath = join(tempDirectory, 'branch.txt')
 
@@ -251,8 +283,8 @@ async function createReviewPanel(session: ProjectSession): Promise<void> {
   }
 
   const panel = vscode.window.createWebviewPanel(
-    'branchDiffReview.review',
-    vscode.l10n.t('Branch Diff Review'),
+    'gitDiffReview.review',
+    vscode.l10n.t('Git Diff Review'),
     vscode.ViewColumn.One,
     { enableScripts: true, retainContextWhenHidden: true, enableFindWidget: true },
   )
@@ -261,7 +293,7 @@ async function createReviewPanel(session: ProjectSession): Promise<void> {
   panel.webview.onDidReceiveMessage(message => {
     messageQueue = messageQueue.then(() => handleReviewMessage(session, message)).catch(error => {
       const detail = error instanceof Error ? error.message : String(error)
-      void vscode.window.showErrorMessage(vscode.l10n.t('Branch Diff Review: {0}', detail))
+      void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', detail))
     })
   })
   panel.onDidDispose(() => {
@@ -577,7 +609,7 @@ async function handleReviewMessage(session: ProjectSession, message: unknown): P
     session.notice = vscode.l10n.t('Error: {0}', detail)
     session.noticeSeverity = 'error'
     await sendReviewState(session)
-    void vscode.window.showErrorMessage(vscode.l10n.t('Branch Diff Review: {0}', detail))
+    void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', detail))
   }
 }
 
@@ -624,7 +656,7 @@ async function selectReference(
 async function openProjectFile(session: ProjectSession, requestedIndex: number): Promise<void> {
   if (!session.files.length) {
     void vscode.window.showInformationMessage(
-      vscode.l10n.t('Branch Diff Review: No text file differences found.'),
+      vscode.l10n.t('Git Diff Review: No text file differences found.'),
     )
     return
   }
@@ -686,11 +718,11 @@ function cancelPendingDocumentRefresh(): void {
 function updateProjectStatusBar(session: ProjectSession): void {
   if (!projectStatusBar) {
     projectStatusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100)
-    projectStatusBar.command = 'branchDiffReview.openProjectChanges'
+    projectStatusBar.command = 'gitDiffReview.openProjectChanges'
   }
   projectStatusBar.text = session.completed
-    ? `$(check) ${vscode.l10n.t('Branch Diff Complete')} (${session.files.length})`
-    : `$(git-compare) ${vscode.l10n.t('Branch Diff')} ${session.index + 1}/${session.files.length}`
+    ? `$(check) ${vscode.l10n.t('Git Diff Complete')} (${session.files.length})`
+    : `$(git-compare) ${vscode.l10n.t('Git Diff')} ${session.index + 1}/${session.files.length}`
   projectStatusBar.tooltip = session.completed
     ? vscode.l10n.t(
       'All files reviewed against {0}. Click to revisit the changes list.',
@@ -794,7 +826,7 @@ async function compareFolderWithBranch(folderUri: vscode.Uri): Promise<void> {
 
     if (!textFiles.length) {
       void vscode.window.showInformationMessage(
-        vscode.l10n.t('Branch Diff Review: No text file differences found for this scope.'),
+        vscode.l10n.t('Git Diff Review: No text file differences found for this scope.'),
       )
       return
     }
@@ -815,7 +847,7 @@ async function compareFolderWithBranch(folderUri: vscode.Uri): Promise<void> {
     await openProjectFile(session, 0)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    void vscode.window.showErrorMessage(vscode.l10n.t('Branch Diff Review: {0}', message))
+    void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', message))
   }
 }
 
@@ -875,7 +907,7 @@ async function compareFileWithBranch(fileUri: vscode.Uri): Promise<void> {
     await openProjectFile(session, 0)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    void vscode.window.showErrorMessage(vscode.l10n.t('Branch Diff Review: {0}', message))
+    void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', message))
   }
 }
 
@@ -927,6 +959,482 @@ async function resumeLastReview(): Promise<void> {
   }
 }
 
+function getFileUriArgument(argument: unknown): vscode.Uri | undefined {
+  let value = argument
+  if (typeof value === 'object' && value !== null && 'resourceUri' in value) {
+    value = value.resourceUri
+  }
+  if (
+    typeof value !== 'object'
+    || value === null
+    || !('scheme' in value)
+    || !('fsPath' in value)
+    || typeof value.scheme !== 'string'
+    || typeof value.fsPath !== 'string'
+  ) {
+    return undefined
+  }
+  const uri = value as vscode.Uri
+  return uri.scheme === 'file' ? uri : undefined
+}
+
+function getRelativeGitPath(root: string, fileUri: vscode.Uri): string {
+  const filePath = relative(root, fileUri.fsPath)
+  if (
+    !filePath
+    || filePath === '..'
+    || filePath.startsWith(`..${sep}`)
+    || isAbsolute(filePath)
+  ) {
+    throw new Error(vscode.l10n.t('The selected file is not inside the Git working tree.'))
+  }
+  return filePath.split(sep).join('/')
+}
+
+async function getUnmergedFilePaths(root: string): Promise<string[]> {
+  const output = await runGit(root, ['ls-files', '--unmerged', '-z'])
+  return [...new Set(parseUnmergedIndexEntries(output).map(entry => entry.path))]
+}
+
+async function getConflictStages(root: string, gitPath: string): Promise<Map<number, string>> {
+  const output = await runGit(root, [
+    '--literal-pathspecs',
+    'ls-files',
+    '--unmerged',
+    '-z',
+    '--',
+    gitPath,
+  ])
+  const stages = new Map<number, string>()
+  for (const entry of parseUnmergedIndexEntries(output)) {
+    if (entry.path === gitPath) stages.set(entry.stage, entry.objectId)
+  }
+  return stages
+}
+
+async function readWorkingFile(fileUri: vscode.Uri): Promise<{
+  exists: boolean
+  content: string
+  document?: vscode.TextDocument
+}> {
+  const openDocument = vscode.workspace.textDocuments.find(
+    document => document.uri.toString() === fileUri.toString(),
+  )
+  if (openDocument) {
+    return { exists: true, content: openDocument.getText(), document: openDocument }
+  }
+  try {
+    await vscode.workspace.fs.stat(fileUri)
+  } catch (error) {
+    if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') {
+      return { exists: false, content: '' }
+    }
+    throw error
+  }
+  const document = await getWorkingDocument(fileUri)
+  if (!document) throw new Error(vscode.l10n.t('Could not read the conflicted working file.'))
+  return { exists: true, content: document.getText(), document }
+}
+
+async function loadMergeResolutionFile(
+  session: MergeResolutionSession,
+  file: MergeResolutionFile,
+): Promise<void> {
+  if (file.loaded) return
+  const stages = await getConflictStages(session.root, file.path)
+  const fileUri = vscode.Uri.file(join(session.root, ...file.path.split('/')))
+  const working = await readWorkingFile(fileUri)
+  if (stages.size === 0) {
+    file.resolved = true
+    file.unsupported = false
+    file.baseContent = ''
+    file.currentContent = ''
+    file.incomingContent = ''
+    file.originalWorkingContent = working.content
+    file.originalWorkingExists = working.exists
+    file.draftContent = working.content
+    file.loaded = true
+    return
+  }
+
+  const readStage = async (stage: number): Promise<string | undefined> => {
+    const objectId = stages.get(stage)
+    if (!objectId) return undefined
+    return runGit(session.root, ['cat-file', 'blob', objectId])
+  }
+  const [baseContent, currentContent, incomingContent] = await Promise.all([
+    readStage(1),
+    readStage(2),
+    readStage(3),
+  ])
+  file.resolved = false
+  file.baseContent = baseContent
+  file.currentContent = currentContent || ''
+  file.incomingContent = incomingContent || ''
+  file.originalWorkingContent = working.content
+  file.originalWorkingExists = working.exists
+  file.draftContent = working.content
+  if (
+    baseContent?.includes('\0')
+    || currentContent?.includes('\0')
+    || incomingContent?.includes('\0')
+    || working.content.includes('\0')
+  ) {
+    file.unsupported = true
+    file.baseContent = undefined
+    file.currentContent = ''
+    file.incomingContent = ''
+    file.draftContent = ''
+    file.loaded = true
+    session.notice = vscode.l10n.t('Binary merge conflicts cannot be resolved in this panel.')
+    session.noticeSeverity = 'error'
+    return
+  }
+
+  file.unsupported = false
+  file.loaded = true
+}
+
+async function sendMergeResolutionState(session: MergeResolutionSession): Promise<void> {
+  const file = session.files[session.index]
+  if (file) await loadMergeResolutionFile(session, file)
+  const conflicts = file?.draftContent === undefined
+    ? []
+    : findMergeConflictRegions(file.draftContent)
+  await session.panel?.webview.postMessage({
+    type: 'state',
+    files: session.files.map(item => ({ path: item.path, resolved: item.resolved })),
+    currentIndex: session.index,
+    currentPath: file?.path || '',
+    resolved: file?.resolved || false,
+    unsupported: file?.unsupported || false,
+    completed: session.files.length > 0 && session.files.every(item => item.resolved),
+    resolvedCount: session.files.filter(item => item.resolved).length,
+    currentContent: file?.currentContent || '',
+    incomingContent: file?.incomingContent || '',
+    baseContent: file?.baseContent,
+    draftContent: file?.draftContent || '',
+    conflicts,
+    unresolvedCount: file?.draftContent === undefined
+      ? 0
+      : getUnresolvedMergeConflictCount(file.draftContent),
+    notice: session.notice,
+    noticeSeverity: session.noticeSeverity,
+  })
+}
+
+async function createMergeResolutionPanel(session: MergeResolutionSession): Promise<void> {
+  if (session.panel) {
+    session.panel.reveal(vscode.ViewColumn.One)
+    return
+  }
+  const panel = vscode.window.createWebviewPanel(
+    'gitDiffReview.mergeResolution',
+    vscode.l10n.t('Resolve Merge Conflicts'),
+    vscode.ViewColumn.One,
+    { enableScripts: true, retainContextWhenHidden: true },
+  )
+  session.panel = panel
+  let messageQueue = Promise.resolve()
+  panel.webview.onDidReceiveMessage(message => {
+    messageQueue = messageQueue.then(() => handleMergeResolutionMessage(session, message)).catch(error => {
+      const detail = error instanceof Error ? error.message : String(error)
+      session.notice = vscode.l10n.t('Error: {0}', detail)
+      session.noticeSeverity = 'error'
+      void panel.webview.postMessage({ type: 'error', message: session.notice })
+      void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', detail))
+    })
+  })
+  panel.onDidDispose(() => {
+    session.panel = undefined
+    for (const file of session.files) {
+      if (file.unsupported || file.draftContent === file.originalWorkingContent) {
+        file.loaded = false
+        file.baseContent = undefined
+        file.currentContent = undefined
+        file.incomingContent = undefined
+        file.originalWorkingContent = undefined
+        file.originalWorkingExists = undefined
+        file.draftContent = undefined
+      }
+    }
+  })
+  panel.webview.html = getMergeResolutionHtml(panel.webview, randomBytes(16).toString('base64'))
+}
+
+async function saveMergeResolutionDraft(
+  session: MergeResolutionSession,
+  file: MergeResolutionFile,
+  content: string,
+): Promise<void> {
+  const fileUri = vscode.Uri.file(join(session.root, ...file.path.split('/')))
+  if (file.unsupported) {
+    throw new Error(vscode.l10n.t('Binary merge conflicts cannot be resolved in this panel.'))
+  }
+  const working = await readWorkingFile(fileUri)
+  if (
+    working.exists !== file.originalWorkingExists
+    || working.content !== file.originalWorkingContent
+  ) {
+    throw new Error(vscode.l10n.t(
+      'The conflicted file changed outside this panel. Reopen it before applying this resolution.',
+    ))
+  }
+
+  if (working.document) {
+    const edit = new vscode.WorkspaceEdit()
+    edit.replace(
+      fileUri,
+      new vscode.Range(
+        working.document.positionAt(0),
+        working.document.positionAt(working.document.getText().length),
+      ),
+      content,
+    )
+    if (!await vscode.workspace.applyEdit(edit)) {
+      throw new Error(vscode.l10n.t('Could not save the resolved file.'))
+    }
+    file.originalWorkingContent = content
+    file.originalWorkingExists = true
+    file.draftContent = content
+    if (!await working.document.save()) {
+      throw new Error(vscode.l10n.t('Could not save the resolved file.'))
+    }
+  } else {
+    await vscode.workspace.fs.createDirectory(vscode.Uri.file(dirname(fileUri.fsPath)))
+    await vscode.workspace.fs.writeFile(fileUri, Buffer.from(content, 'utf8'))
+    file.originalWorkingContent = content
+    file.originalWorkingExists = true
+    file.draftContent = content
+  }
+}
+
+async function saveAndStageMergeResolution(
+  session: MergeResolutionSession,
+  file: MergeResolutionFile,
+  content: string,
+): Promise<void> {
+  file.draftContent = content
+  if (getUnresolvedMergeConflictCount(content)) {
+    session.notice = vscode.l10n.t(
+      'Resolve all conflict blocks before saving and staging this file.',
+    )
+    session.noticeSeverity = 'error'
+    return
+  }
+  if (file.resolved) return
+
+  const confirmLabel = vscode.l10n.t('Save and Stage')
+  const confirmation = await vscode.window.showWarningMessage(
+    vscode.l10n.t(
+      'Save the resolved content and run git add for "{0}"? This marks the file as resolved in the merge.',
+      file.path,
+    ),
+    { modal: true },
+    confirmLabel,
+  )
+  if (confirmation !== confirmLabel) {
+    session.notice = vscode.l10n.t('Saving and staging were cancelled.')
+    session.noticeSeverity = 'info'
+    return
+  }
+
+  const stages = await getConflictStages(session.root, file.path)
+  if (!stages.size) {
+    throw new Error(vscode.l10n.t(
+      'This conflict was resolved outside the panel. Reopen the conflict list before continuing.',
+    ))
+  }
+
+  await saveMergeResolutionDraft(session, file, content)
+  try {
+    await runGit(session.root, ['add', '--', file.path])
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(vscode.l10n.t(
+      'The resolved file was saved, but Git could not stage it: {0}',
+      detail,
+    ))
+  }
+  if ((await getConflictStages(session.root, file.path)).size) {
+    throw new Error(vscode.l10n.t(
+      'Git still reports this file as conflicted after staging. Check the repository status.',
+    ))
+  }
+
+  file.resolved = true
+  file.originalWorkingContent = content
+  file.originalWorkingExists = true
+  file.draftContent = content
+  session.notice = vscode.l10n.t('Resolved and staged {0}.', file.path)
+  session.noticeSeverity = 'info'
+  const nextUnresolved = session.files.findIndex(item => !item.resolved)
+  if (nextUnresolved !== -1) session.index = nextUnresolved
+  if (session.files.every(item => item.resolved)) {
+    session.notice = vscode.l10n.t('All merge conflicts have been resolved and staged.')
+  }
+}
+
+async function handleMergeResolutionMessage(
+  session: MergeResolutionSession,
+  message: unknown,
+): Promise<void> {
+  if (!message || typeof message !== 'object' || !('type' in message) || typeof message.type !== 'string') return
+  const data = message as {
+    type: string
+    index?: unknown
+    choice?: unknown
+    content?: unknown
+  }
+  session.notice = undefined
+  session.noticeSeverity = undefined
+
+  switch (data.type) {
+    case 'ready':
+      await sendMergeResolutionState(session)
+      break
+    case 'select-file':
+      if (
+        typeof data.index === 'number'
+        && Number.isInteger(data.index)
+        && data.index >= 0
+        && data.index < session.files.length
+      ) {
+        session.index = data.index
+        await sendMergeResolutionState(session)
+      }
+      break
+    case 'previous-file':
+    case 'next-file': {
+      const delta = data.type === 'next-file' ? 1 : -1
+      session.index = Math.min(Math.max(session.index + delta, 0), session.files.length - 1)
+      await sendMergeResolutionState(session)
+      break
+    }
+    case 'draft-changed': {
+      const file = session.files[session.index]
+      if (!file || file.resolved || file.unsupported || typeof data.content !== 'string') break
+      file.draftContent = data.content
+      await session.panel?.webview.postMessage({
+        type: 'draft-status',
+        draftContent: data.content,
+        unresolvedCount: getUnresolvedMergeConflictCount(data.content),
+        conflicts: findMergeConflictRegions(data.content),
+      })
+      break
+    }
+    case 'resolve-conflict': {
+      const file = session.files[session.index]
+      if (!file || file.resolved || file.unsupported || typeof data.content !== 'string') break
+      if (
+        typeof data.index !== 'number'
+        || !Number.isInteger(data.index)
+        || !['current', 'incoming', 'both', 'base'].includes(String(data.choice))
+      ) {
+        throw new Error(vscode.l10n.t('Invalid merge conflict selection.'))
+      }
+      file.draftContent = resolveMergeConflict(
+        data.content,
+        data.index,
+        data.choice as MergeConflictChoice,
+      )
+      await sendMergeResolutionState(session)
+      break
+    }
+    case 'save-draft': {
+      const file = session.files[session.index]
+      if (!file || file.resolved || file.unsupported || typeof data.content !== 'string') break
+      await saveMergeResolutionDraft(session, file, data.content)
+      session.notice = vscode.l10n.t('Draft saved to the working file. It has not been staged.')
+      session.noticeSeverity = 'info'
+      await sendMergeResolutionState(session)
+      break
+    }
+    case 'save-stage': {
+      const file = session.files[session.index]
+      if (!file || file.resolved || typeof data.content !== 'string') break
+      await saveAndStageMergeResolution(session, file, data.content)
+      await sendMergeResolutionState(session)
+      break
+    }
+  }
+}
+
+async function resolveMergeConflicts(argument?: unknown): Promise<void> {
+  const selectedUri = getFileUriArgument(argument)
+  if (argument !== undefined && !selectedUri) {
+    void vscode.window.showErrorMessage(vscode.l10n.t('Select a conflicted file in Source Control.'))
+    return
+  }
+  const editorUri = vscode.window.activeTextEditor?.document.uri
+  const activeUri = selectedUri || (editorUri?.scheme === 'file' ? editorUri : undefined)
+  const workspaceFolder = vscode.workspace.workspaceFolders?.[0]
+  if (!activeUri && !workspaceFolder) {
+    void vscode.window.showErrorMessage(vscode.l10n.t('Open a Git working tree to resolve merge conflicts.'))
+    return
+  }
+  const startPath = activeUri ? dirname(activeUri.fsPath) : workspaceFolder!.uri.fsPath
+
+  try {
+    const root = (await runGit(startPath, ['rev-parse', '--show-toplevel'])).trim()
+    const paths = await getUnmergedFilePaths(root)
+    let session = mergeResolutionSessions.get(root)
+    if (!paths.length && !session) {
+      void vscode.window.showInformationMessage(vscode.l10n.t('No unresolved merge conflicts were found.'))
+      return
+    }
+    if (!session) {
+      session = { root, files: [], index: 0 }
+      mergeResolutionSessions.set(root, session)
+    }
+
+    const pathSet = new Set(paths)
+    for (const file of session.files) {
+      if (!pathSet.has(file.path)) file.resolved = true
+      else if (file.resolved) {
+        file.resolved = false
+        file.loaded = false
+      }
+    }
+    for (const gitPath of paths) {
+      if (!session.files.some(file => file.path === gitPath)) {
+        session.files.push({ path: gitPath, loaded: false, resolved: false })
+      }
+    }
+
+    if (selectedUri) {
+      const target = getRelativeGitPath(root, selectedUri)
+      const index = session.files.findIndex(file => file.path === target)
+      if (index === -1) {
+        void vscode.window.showInformationMessage(
+          vscode.l10n.t('The selected file has no unresolved merge conflict.'),
+        )
+        return
+      }
+      session.index = index
+    } else if (activeUri) {
+      const activePath = relative(root, activeUri.fsPath).split(sep).join('/')
+      const index = session.files.findIndex(file => file.path === activePath && !file.resolved)
+      if (index !== -1) session.index = index
+      else {
+        const firstUnresolved = session.files.findIndex(file => !file.resolved)
+        if (firstUnresolved !== -1) session.index = firstUnresolved
+      }
+    } else {
+      const firstUnresolved = session.files.findIndex(file => !file.resolved)
+      if (firstUnresolved !== -1) session.index = firstUnresolved
+    }
+
+    session.notice = undefined
+    session.noticeSeverity = undefined
+    await createMergeResolutionPanel(session)
+    await sendMergeResolutionState(session)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', detail))
+  }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   reviewStateStore = context.workspaceState
   context.subscriptions.push(
@@ -943,19 +1451,19 @@ export function activate(context: vscode.ExtensionContext): void {
         pendingDocumentRefresh = undefined
         void sendReviewState(session).catch(error => {
           const detail = error instanceof Error ? error.message : String(error)
-          void vscode.window.showErrorMessage(vscode.l10n.t('Branch Diff Review: {0}', detail))
+          void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', detail))
         })
       }, 400)
     }),
   )
   context.subscriptions.push(
-    vscode.commands.registerCommand('branchDiffReview.resumeLastReview', resumeLastReview),
+    vscode.commands.registerCommand('gitDiffReview.resumeLastReview', resumeLastReview),
     vscode.commands.registerCommand(
-      'branchDiffReview.nextProjectFile',
+      'gitDiffReview.nextProjectFile',
       async () => {
         if (!activeProjectSessionId) {
           void vscode.window.showInformationMessage(
-            vscode.l10n.t('Open a folder or project Branch Diff Review first.'),
+            vscode.l10n.t('Open a folder or project Git Diff Review first.'),
           )
           return
         }
@@ -985,11 +1493,11 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.commands.registerCommand(
-      'branchDiffReview.previousProjectFile',
+      'gitDiffReview.previousProjectFile',
       async () => {
         if (!activeProjectSessionId) {
           void vscode.window.showInformationMessage(
-            vscode.l10n.t('Open a folder or project Branch Diff Review first.'),
+            vscode.l10n.t('Open a folder or project Git Diff Review first.'),
           )
           return
         }
@@ -999,7 +1507,7 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.commands.registerCommand(
-      'branchDiffReview.openProjectChanges',
+      'gitDiffReview.openProjectChanges',
       async () => {
         if (!activeProjectSessionId) return
         const session = projectSessions.get(activeProjectSessionId)
@@ -1008,7 +1516,7 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.commands.registerCommand(
-      'branchDiffReview.closeProjectDiff',
+      'gitDiffReview.closeProjectDiff',
       async () => {
         const session = activeProjectSessionId
           ? projectSessions.get(activeProjectSessionId)
@@ -1017,11 +1525,38 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.commands.registerCommand(
-      'branchDiffReview.compareFolderWithBranch',
+      'gitDiffReview.compareFolderWithBranch',
       async (uri?: vscode.Uri) => {
-        const target = uri
-          || vscode.window.activeTextEditor?.document.uri
-          || (vscode.workspace.workspaceFolders?.[0]?.uri)
+        const editorUri = vscode.window.activeTextEditor?.document.uri
+        const activeEditorWorkspaceFolder = editorUri
+          ? vscode.workspace.getWorkspaceFolder(editorUri)?.uri
+          : undefined
+        const workspaceFolders = (vscode.workspace.workspaceFolders || [])
+          .map(folder => folder.uri)
+        let repositoryRoot: vscode.Uri | undefined
+        if (
+          !uri
+          && !activeEditorWorkspaceFolder
+          && workspaceFolders.length === 0
+          && editorUri?.scheme === 'file'
+        ) {
+          try {
+            const root = (await runGit(
+              dirname(editorUri.fsPath),
+              ['rev-parse', '--show-toplevel'],
+            )).trim()
+            repositoryRoot = vscode.Uri.file(root)
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error)
+            void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', detail))
+            return
+          }
+        }
+        const target = uri || selectDefaultProjectFolder(
+          activeEditorWorkspaceFolder,
+          workspaceFolders,
+          repositoryRoot,
+        )
         if (!target) {
           void vscode.window.showErrorMessage(
             vscode.l10n.t('Open or select a folder in a Git working tree first.'),
@@ -1032,7 +1567,7 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.commands.registerCommand(
-      'branchDiffReview.compareActiveFileWithBranch',
+      'gitDiffReview.compareActiveFileWithBranch',
       async (uri?: vscode.Uri) => {
         const fileUri = uri || vscode.window.activeTextEditor?.document.uri
         if (!fileUri) {
@@ -1045,7 +1580,7 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     ),
     vscode.commands.registerCommand(
-      'branchDiffReview.compareFileWithBranch',
+      'gitDiffReview.compareFileWithBranch',
       async (uri?: vscode.Uri) => {
         if (!uri) {
           void vscode.window.showErrorMessage(vscode.l10n.t('Select a file in the Explorer first.'))
@@ -1053,6 +1588,10 @@ export function activate(context: vscode.ExtensionContext): void {
         }
         await compareFileWithBranch(uri)
       },
+    ),
+    vscode.commands.registerCommand(
+      'gitDiffReview.resolveMergeConflicts',
+      resolveMergeConflicts,
     ),
   )
 }

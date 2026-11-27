@@ -1,15 +1,16 @@
 {
-  "displayName": "分支差异审阅",
+  "displayName": "Git Diff Review",
   "description": "逐文件、逐差异块审阅工作区与 Git 分支或标签之间的变更。",
-  "configuration.title": "分支差异审阅",
+  "configuration.title": "Git 差异审阅",
   "configuration.showExplorerContextMenu": "在资源管理器右键菜单中显示文件和文件夹比较入口。",
   "configuration.showEditorTitleAction": "在编辑器标题栏显示比较入口。",
-  "command.compareActiveFileWithBranch": "分支差异审阅：比较当前文件与分支或标签",
-  "command.resumeLastReview": "分支差异审阅：恢复上次审阅",
-  "command.compareFileWithBranch": "分支差异审阅：与分支或标签比较",
-  "command.compareFolderWithBranch": "分支差异审阅：比较文件夹或项目与分支或标签",
-  "command.nextProjectFile": "分支差异审阅：下一个变更文件",
-  "command.previousProjectFile": "分支差异审阅：上一个变更文件",
-  "command.openProjectChanges": "分支差异审阅：打开变更文件列表",
-  "command.closeProjectDiff": "分支差异审阅：完成项目比较"
+  "command.compareActiveFileWithBranch": "Git Diff Review：比较当前文件与分支或标签",
+  "command.resumeLastReview": "Git Diff Review：恢复上次审阅",
+  "command.compareFileWithBranch": "Git Diff Review：与分支或标签比较",
+  "command.compareFolderWithBranch": "Git Diff Review：比较文件夹或项目与分支或标签",
+  "command.nextProjectFile": "Git Diff Review：下一个变更文件",
+  "command.previousProjectFile": "Git Diff Review：上一个变更文件",
+  "command.openProjectChanges": "Git Diff Review：打开变更文件列表",
+  "command.closeProjectDiff": "Git Diff Review：完成项目比较",
+  "command.resolveMergeConflicts": "Git Diff Review：解决合并冲突"
 }

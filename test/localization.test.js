@@ -43,6 +43,7 @@ test('runtime and package localization bundles cover every referenced message', 
   const runtimeKeys = new Set([
     ...collectLocalizationKeys('src/extension.ts'),
     ...collectLocalizationKeys('src/reviewPanel.ts'),
+    ...collectLocalizationKeys('src/mergeResolutionPanel.ts'),
   ])
   runtimeKeys.add('file')
   runtimeKeys.add('project')
@@ -68,4 +69,12 @@ test('runtime and package localization bundles cover every referenced message', 
       assert.equal(typeof bundle[key], 'string', `package bundle ${index} is missing "${key}"`)
     }
   }
+})
+
+test('Chinese package settings group title follows the VS Code display language', () => {
+  const english = readJson('package.nls.json')
+  const chinese = readJson('package.nls.zh-cn.json')
+
+  assert.notEqual(chinese['configuration.title'], english['configuration.title'])
+  assert.match(chinese['configuration.title'], /[\u4e00-\u9fff]/)
 })

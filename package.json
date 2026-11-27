@@ -1,5 +1,5 @@
 {
-  "name": "branch-diff-review",
+  "name": "git-diff-review",
   "displayName": "%displayName%",
   "description": "%description%",
   "version": "0.1.0",
@@ -17,14 +17,15 @@
     "Other"
   ],
   "activationEvents": [
-    "onCommand:branchDiffReview.compareActiveFileWithBranch",
-    "onCommand:branchDiffReview.resumeLastReview",
-    "onCommand:branchDiffReview.compareFileWithBranch",
-    "onCommand:branchDiffReview.compareFolderWithBranch",
-    "onCommand:branchDiffReview.nextProjectFile",
-    "onCommand:branchDiffReview.previousProjectFile",
-    "onCommand:branchDiffReview.openProjectChanges",
-    "onCommand:branchDiffReview.closeProjectDiff"
+    "onCommand:gitDiffReview.compareActiveFileWithBranch",
+    "onCommand:gitDiffReview.resumeLastReview",
+    "onCommand:gitDiffReview.compareFileWithBranch",
+    "onCommand:gitDiffReview.compareFolderWithBranch",
+    "onCommand:gitDiffReview.nextProjectFile",
+    "onCommand:gitDiffReview.previousProjectFile",
+    "onCommand:gitDiffReview.openProjectChanges",
+    "onCommand:gitDiffReview.closeProjectDiff",
+    "onCommand:gitDiffReview.resolveMergeConflicts"
   ],
   "main": "./out/extension.js",
   "l10n": "./l10n",
@@ -32,12 +33,12 @@
     "configuration": {
       "title": "%configuration.title%",
       "properties": {
-        "branchDiffReview.showExplorerContextMenu": {
+        "gitDiffReview.showExplorerContextMenu": {
           "type": "boolean",
           "default": true,
           "description": "%configuration.showExplorerContextMenu%"
         },
-        "branchDiffReview.showEditorTitleAction": {
+        "gitDiffReview.showEditorTitleAction": {
           "type": "boolean",
           "default": true,
           "description": "%configuration.showEditorTitleAction%"
@@ -46,57 +47,68 @@
     },
     "commands": [
       {
-        "command": "branchDiffReview.compareActiveFileWithBranch",
+        "command": "gitDiffReview.compareActiveFileWithBranch",
         "title": "%command.compareActiveFileWithBranch%"
       },
       {
-        "command": "branchDiffReview.resumeLastReview",
+        "command": "gitDiffReview.resumeLastReview",
         "title": "%command.resumeLastReview%"
       },
       {
-        "command": "branchDiffReview.compareFileWithBranch",
+        "command": "gitDiffReview.compareFileWithBranch",
         "title": "%command.compareFileWithBranch%"
       },
       {
-        "command": "branchDiffReview.compareFolderWithBranch",
+        "command": "gitDiffReview.compareFolderWithBranch",
         "title": "%command.compareFolderWithBranch%"
       },
       {
-        "command": "branchDiffReview.nextProjectFile",
+        "command": "gitDiffReview.nextProjectFile",
         "title": "%command.nextProjectFile%",
         "icon": "$(arrow-down)"
       },
       {
-        "command": "branchDiffReview.previousProjectFile",
+        "command": "gitDiffReview.previousProjectFile",
         "title": "%command.previousProjectFile%",
         "icon": "$(arrow-up)"
       },
       {
-        "command": "branchDiffReview.openProjectChanges",
+        "command": "gitDiffReview.openProjectChanges",
         "title": "%command.openProjectChanges%"
       },
       {
-        "command": "branchDiffReview.closeProjectDiff",
+        "command": "gitDiffReview.closeProjectDiff",
         "title": "%command.closeProjectDiff%"
+      },
+      {
+        "command": "gitDiffReview.resolveMergeConflicts",
+        "title": "%command.resolveMergeConflicts%"
       }
     ],
     "menus": {
       "explorer/context": [
         {
-          "command": "branchDiffReview.compareFileWithBranch",
-          "when": "resourceScheme == file && !explorerResourceIsFolder && config.branchDiffReview.showExplorerContextMenu",
+          "command": "gitDiffReview.compareFileWithBranch",
+          "when": "resourceScheme == file && !explorerResourceIsFolder && config.gitDiffReview.showExplorerContextMenu",
           "group": "navigation"
         },
         {
-          "command": "branchDiffReview.compareFolderWithBranch",
-          "when": "resourceScheme == file && explorerResourceIsFolder && config.branchDiffReview.showExplorerContextMenu",
+          "command": "gitDiffReview.compareFolderWithBranch",
+          "when": "resourceScheme == file && explorerResourceIsFolder && config.gitDiffReview.showExplorerContextMenu",
           "group": "navigation"
         }
       ],
       "editor/title": [
         {
-          "command": "branchDiffReview.compareActiveFileWithBranch",
-          "when": "resourceScheme == file && config.branchDiffReview.showEditorTitleAction",
+          "command": "gitDiffReview.compareActiveFileWithBranch",
+          "when": "resourceScheme == file && config.gitDiffReview.showEditorTitleAction",
+          "group": "navigation"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "gitDiffReview.resolveMergeConflicts",
+          "when": "scmProvider == git && scmResourceState == conflict",
           "group": "navigation"
         }
       ]
@@ -104,7 +116,7 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
-    "test": "npm run compile && node --test test/hunkDiff.test.js test/localization.test.js test/reviewState.test.js test/reviewPresentation.test.js test/reviewProgress.test.js test/revisionReferences.test.js test/webviewFormatting.test.js test/webviewFileFiltering.test.js",
+    "test": "npm run compile && node --test test/hunkDiff.test.js test/localization.test.js test/mergeConflicts.test.js test/mergeResolutionPanel.test.js test/projectScope.test.js test/reviewState.test.js test/reviewPresentation.test.js test/reviewProgress.test.js test/revisionReferences.test.js test/webviewFormatting.test.js test/webviewFileFiltering.test.js",
     "vscode:prepublish": "npm run compile",
     "package:vsix": "vsce package",
     "watch": "tsc -watch -p ./"

@@ -4,7 +4,7 @@ import { getWebviewFormattingScript } from './webviewFormatting'
 
 export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
   const labels = {
-    title: vscode.l10n.t('Branch Diff Review'),
+    title: vscode.l10n.t('Git Diff Review'),
     previousFile: vscode.l10n.t('Previous file'),
     nextFile: vscode.l10n.t('Next file'),
     changedFiles: vscode.l10n.t('Changed files'),

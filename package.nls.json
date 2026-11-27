@@ -1,15 +1,16 @@
 {
-  "displayName": "Branch Diff Review",
+  "displayName": "Git Diff Review",
   "description": "Review working-tree changes against a Git branch or tag, file by file and hunk by hunk.",
-  "configuration.title": "Branch Diff Review",
+  "configuration.title": "Git Diff Review",
   "configuration.showExplorerContextMenu": "Show file and folder comparison actions in Explorer context menus.",
   "configuration.showEditorTitleAction": "Show the compare action in the editor title bar.",
-  "command.compareActiveFileWithBranch": "Branch Diff Review: Compare Active File with Branch or Tag",
-  "command.resumeLastReview": "Branch Diff Review: Resume Last Review",
-  "command.compareFileWithBranch": "Branch Diff Review: Compare with Branch or Tag",
-  "command.compareFolderWithBranch": "Branch Diff Review: Compare Folder or Project with Branch or Tag",
-  "command.nextProjectFile": "Branch Diff Review: Next Changed File",
-  "command.previousProjectFile": "Branch Diff Review: Previous Changed File",
-  "command.openProjectChanges": "Branch Diff Review: Open Changed Files",
-  "command.closeProjectDiff": "Branch Diff Review: Finish Project Comparison"
+  "command.compareActiveFileWithBranch": "Git Diff Review: Compare Active File with Branch or Tag",
+  "command.resumeLastReview": "Git Diff Review: Resume Last Review",
+  "command.compareFileWithBranch": "Git Diff Review: Compare with Branch or Tag",
+  "command.compareFolderWithBranch": "Git Diff Review: Compare Folder or Project with Branch or Tag",
+  "command.nextProjectFile": "Git Diff Review: Next Changed File",
+  "command.previousProjectFile": "Git Diff Review: Previous Changed File",
+  "command.openProjectChanges": "Git Diff Review: Open Changed Files",
+  "command.closeProjectDiff": "Git Diff Review: Finish Project Comparison",
+  "command.resolveMergeConflicts": "Git Diff Review: Resolve Merge Conflicts"
 }

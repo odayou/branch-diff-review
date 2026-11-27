@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Branch Diff Review",
+      "name": "Run Git Diff Review",
       "type": "extensionHost",
       "request": "launch",
       "args": [

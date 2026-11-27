@@ -1,8 +1,8 @@
-# Project Charter: Branch Diff Review
+# Project Charter: Git Diff Review
 
 ## Purpose
 
-Provide a fast, discoverable way to review differences between the working tree and the same paths at a selected Git branch or tag, for one file, a folder, or an entire repository.
+Provide a fast, discoverable way to review differences between the working tree and the same paths at a selected Git branch or tag, for one file, a folder, or an entire repository. Also provide a purpose-built panel for resolving text merge conflicts without forcing users into VS Code's default merge interface.
 
 ## Product and UX standards
 
@@ -17,12 +17,13 @@ Use the familiar, efficient review flow found in mature IDEs such as WebStorm as
 - **Useful file actions:** the changed-file list offers path copying, editor opening, and file-manager reveal through a contextual menu rather than adding persistent toolbar clutter.
 - **Two-level navigation:** provide separate controls for moving between difference hunks in the current file and moving between files in the project session.
 - **Granular and whole-file decisions:** prefer actions to adopt one difference block at a time, and retain separate explicit actions to adopt the entire working-tree or branch version. Explain when an action writes or removes a file.
+- **Merge conflict resolution:** expose a dedicated command and Source Control conflict-file action. Show the current, incoming, and optional base versions with per-block choices and an editable full-file result; only an explicit confirmation may save and `git add` that file.
 - **Readable code review:** syntax-highlight common recognized file types in the custom panel, while keeping native VS Code editor access for full language support.
 - **Visible review state:** choosing the working-tree block keeps its content and marks that block reviewed for the current comparison; applying a branch block changes only that block in the working file.
 - **No silent endings:** report when there are no text differences, when binary files are skipped, and when all files in a review session have been processed.
 - **Preserve review context:** completion must not close the final diff; leave it open until the user chooses to close or navigate away.
 - **Recoverable review:** persist only the workspace root, branch/commit, changed paths, completed paths, current position, and compact hunk fingerprints; offer an explicit resume command.
-- **Safe by default:** never check out a branch or alter unrelated files. Only an explicit adopt action may change the compared working file.
+- **Safe by default:** never check out a branch or alter unrelated files. Branch review writes only after explicit adopt actions; merge resolution stages only the selected conflict file after explicit confirmation.
 - **Actionable failures:** report Git, repository, missing-path, and write errors with enough context for the user to recover.
 
 Choose UI per workflow. Native VS Code editors and commands are the default where they preserve editor capabilities and feel natural. A custom interface is appropriate when native APIs cannot provide an important interaction, provided its usability gain justifies the engineering and maintenance cost.
@@ -41,6 +42,9 @@ Use a dedicated Webview review panel now. The user has found the native diff plu
 
 ## Supported behavior
 
+- Resolve Git's unmerged text files in a dedicated webview entered from the Command Palette or a conflicted Source Control resource.
+- Read merge base/current/incoming blobs from index stages 1/2/3, parse standard conflict marker blocks, allow side selection or editing the complete result, and explicitly confirm before saving and staging only that file.
+- Keep unresolved markers out of the stage action; leave binary conflict resolution to VS Code or another tool.
 - Compare an open or Explorer-selected file with that path on a local or remote-tracking branch, or at a Git tag.
 - Compare a selected folder, or the workspace root from the Command Palette, as a sequential review session.
 - Include tracked differences and untracked, non-ignored files in folder/project review; skip binary files.
@@ -67,7 +71,7 @@ Use the Git CLI with argument arrays (no shell interpolation) to discover refs a
 ## Acceptance criteria
 
 - A user can start a file comparison from the Command Palette, Explorer, or editor title.
-- A user can start a folder/project comparison, select a branch or tag once, and review its text-file differences sequentially.
+- A user can start a folder/project comparison, select a branch or tag once, and review its text-file differences sequentially. Without an explicit Explorer selection, the command defaults to the active editor's workspace folder, the first workspace folder, or (when no workspace is open) the active file's Git repository root.
 - The last review can be resumed after panel closure or VS Code reload without persisting file contents.
 - Commands, review-panel labels, status messages, and errors use the VS Code display language, with English fallback.
 - The dedicated review panel presents a changed-file list, side-by-side difference blocks, progress, and explicit actions without requiring a Quick Pick for each block.
