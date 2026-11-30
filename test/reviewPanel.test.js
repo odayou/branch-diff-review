@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const Module = require('node:module')
 const test = require('node:test')
+const vm = require('node:vm')
 
 test('uses workspace-relative diff colors and keeps comparison-side labels visible', () => {
   const originalLoad = Module._load
@@ -22,10 +23,15 @@ test('uses workspace-relative diff colors and keeps comparison-side labels visib
   }
 
   const html = getReviewHtml({ cspSource: 'vscode-resource:' }, 'test-nonce')
+  const script = /<script nonce="test-nonce">([\s\S]*?)<\/script>/.exec(html)?.[1]
 
+  assert.ok(script)
+  assert.doesNotThrow(() => new vm.Script(script))
   assert.match(html, /\.working \.line\.changed, \.branch \.line\.deletion-point \{ background: var\(--vscode-diffEditor-insertedLineBackground/)
   assert.match(html, /\.branch \.line\.changed, \.working \.line\.insertion-point \{ background: var\(--vscode-diffEditor-removedLineBackground/)
   assert.match(html, /\.sticky-review-header \{ position: sticky/)
   assert.match(html, />Current workspace<\/strong>/)
   assert.match(html, /id="reference-label"/)
+  assert.match(script, /send\('navigate-hunk', \{ direction \}\)/)
+  assert.match(script, /pendingHunkDirection === 'next' \? 0 : state\.hunks\.length - 1/)
 })

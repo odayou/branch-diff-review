@@ -1,4 +1,5 @@
 import * as vscode from 'vscode'
+import { getHunkNavigationScript } from './hunkNavigation'
 import { getWebviewFileFilteringScript } from './webviewFileFiltering'
 import { getWebviewFormattingScript } from './webviewFormatting'
 
@@ -10,6 +11,8 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     changedFiles: vscode.l10n.t('Changed files'),
     previousDifference: vscode.l10n.t('Previous difference'),
     nextDifference: vscode.l10n.t('Next difference'),
+    firstDifferenceInProject: vscode.l10n.t('This is the first difference in the project.'),
+    lastDifferenceInProject: vscode.l10n.t('This is the last difference in the project.'),
     openWorkingFile: vscode.l10n.t('Open working file in editor'),
     saveWorkingChanges: vscode.l10n.t('Save working changes'),
     keepWholeWorkingFile: vscode.l10n.t('Keep whole working file'),
@@ -100,7 +103,7 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     .line-truncated { padding: 5px; background: var(--vscode-editorWidget-background); text-align: center; }
     .line-truncated button { padding: 3px 8px; font-size: 11px; }
     .hunks { display: grid; gap: 16px; }
-    .hunk { border: 1px solid var(--vscode-panel-border, #454545); border-radius: 4px; overflow: hidden; scroll-margin-top: 55px; }
+    .hunk { border: 1px solid var(--vscode-panel-border, #454545); border-radius: 4px; overflow: hidden; scroll-margin-top: 120px; }
     .hunk.resolved { opacity: .68; }
     .hunk-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; background: var(--vscode-editorWidget-background); border-bottom: 1px solid var(--vscode-panel-border); }
     .hunk-heading strong { font-size: 12px; }
@@ -204,9 +207,11 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     const maxVisibleFiles = 100;
     let busy = false;
     let contextMenuFileIndex;
+    let pendingHunkDirection;
 
     ${getWebviewFormattingScript()}
     ${getWebviewFileFilteringScript()}
+    ${getHunkNavigationScript()}
 
     function send(type, extra = {}) {
       if (busy) return;
@@ -228,11 +233,35 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     }
 
     function moveHunk(direction) {
-      if (!state || !state.hunks.length) return;
-      currentHunk = direction === 'next'
-        ? (currentHunk + 1) % state.hunks.length
-        : (currentHunk - 1 + state.hunks.length) % state.hunks.length;
-      document.getElementById('hunk-' + currentHunk)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (!state) return;
+      const navigation = getHunkNavigation(
+        currentHunk,
+        state.hunks.length,
+        direction,
+        state.currentIndex,
+        state.files.length,
+      );
+      if (navigation.type === 'hunk') {
+        currentHunk = navigation.index;
+        focusHunk();
+      } else if (navigation.type === 'file') {
+        pendingHunkDirection = direction;
+        send('navigate-hunk', { direction });
+      } else {
+        state.notice = direction === 'next'
+          ? labels.lastDifferenceInProject
+          : labels.firstDifferenceInProject;
+        noticeNode.hidden = false;
+        noticeNode.textContent = state.notice;
+        noticeNode.dataset.kind = 'info';
+      }
+    }
+
+    function focusHunk() {
+      document.getElementById('hunk-' + currentHunk)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
     }
 
     function element(tag, className, text) {
@@ -411,8 +440,10 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
       document.querySelector('[data-action="save-file"]').disabled = !state.workingDirty;
       document.querySelector('[data-action="previous-file"]').disabled = state.currentIndex === 0;
       document.querySelector('[data-action="next-file"]').disabled = state.completed && state.currentIndex === state.files.length - 1;
-      document.querySelector('[data-action="previous-hunk"]').disabled = state.hunks.length === 0;
-      document.querySelector('[data-action="next-hunk"]').disabled = state.hunks.length === 0;
+      document.querySelector('[data-action="previous-hunk"]').disabled =
+        currentHunk === 0 && state.currentIndex === 0;
+      document.querySelector('[data-action="next-hunk"]').disabled =
+        currentHunk >= state.hunks.length - 1 && state.currentIndex === state.files.length - 1;
     }
 
     function render() {
@@ -498,9 +529,49 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     window.addEventListener('message', event => {
       if (event.data && event.data.type === 'state') {
         state = event.data;
-        currentHunk = 0;
+        if (pendingHunkDirection && state.noticeSeverity === 'error') {
+          pendingHunkDirection = undefined;
+        }
+        if (pendingHunkDirection && state.hunks.length) {
+          currentHunk = pendingHunkDirection === 'next' ? 0 : state.hunks.length - 1;
+          pendingHunkDirection = undefined;
+        } else {
+          currentHunk = 0;
+        }
         render();
+        if (pendingHunkDirection) {
+          const direction = pendingHunkDirection;
+          const atBoundary = direction === 'next'
+            ? state.currentIndex >= state.files.length - 1
+            : state.currentIndex <= 0;
+          if (atBoundary) {
+            pendingHunkDirection = undefined;
+            state.notice = direction === 'next'
+              ? labels.lastDifferenceInProject
+              : labels.firstDifferenceInProject;
+            noticeNode.hidden = false;
+            noticeNode.textContent = state.notice;
+            noticeNode.dataset.kind = 'info';
+          } else {
+            send('navigate-hunk', { direction });
+          }
+        } else if (state.hunks.length) {
+          focusHunk();
+        }
+        updateButtonState();
       } else if (event.data && event.data.type === 'action-complete') {
+        busy = false;
+        updateButtonState();
+      } else if (event.data && event.data.type === 'hunk-navigation-boundary') {
+        pendingHunkDirection = undefined;
+        if (state) {
+          state.notice = event.data.direction === 'next'
+            ? labels.lastDifferenceInProject
+            : labels.firstDifferenceInProject;
+          noticeNode.hidden = false;
+          noticeNode.textContent = state.notice;
+          noticeNode.dataset.kind = 'info';
+        }
         busy = false;
         updateButtonState();
       }

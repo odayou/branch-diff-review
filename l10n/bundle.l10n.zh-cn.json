@@ -5,6 +5,8 @@
   "Changed files": "变更文件",
   "Previous difference": "上一个差异块",
   "Next difference": "下一个差异块",
+  "This is the first difference in the project.": "这已经是项目中的第一个差异块。",
+  "This is the last difference in the project.": "这已经是项目中的最后一个差异块。",
   "Open working file in editor": "在编辑器中打开工作区文件",
   "Save working changes": "保存工作区更改",
   "Keep whole working file": "保留整个工作区文件",

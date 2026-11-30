@@ -489,7 +489,12 @@ function getReviewFilePath(session: ProjectSession, index: unknown): string {
 
 async function handleReviewMessage(session: ProjectSession, message: unknown): Promise<void> {
   if (!message || typeof message !== 'object' || !('type' in message) || typeof message.type !== 'string') return
-  const data = message as { type: string; index?: unknown; signature?: unknown }
+  const data = message as {
+    type: string
+    index?: unknown
+    signature?: unknown
+    direction?: unknown
+  }
   try {
     session.notice = undefined
     session.noticeSeverity = undefined
@@ -540,6 +545,19 @@ async function handleReviewMessage(session: ProjectSession, message: unknown): P
       case 'previous-file':
         await openProjectFile(session, session.index - 1)
         break
+      case 'navigate-hunk': {
+        if (data.direction !== 'next' && data.direction !== 'previous') break
+        const nextIndex = session.index + (data.direction === 'next' ? 1 : -1)
+        if (nextIndex < 0 || nextIndex >= session.files.length) {
+          await session.panel?.webview.postMessage({
+            type: 'hunk-navigation-boundary',
+            direction: data.direction,
+          })
+          break
+        }
+        await openProjectFile(session, nextIndex)
+        break
+      }
       case 'next-file':
         if (session.completed) {
           if (session.index < session.files.length - 1) {

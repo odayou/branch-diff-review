@@ -2,6 +2,8 @@
 
 ## 0.1.2
 
+- Continue previous/next difference navigation across files, landing on the adjacent file's nearest difference.
+- Skip files with no remaining difference blocks during cross-file navigation and report project boundaries.
 - Improve light/dark theme fallback colors for added and removed lines.
 - Keep current-workspace additions green and reference-only lines red, including insertion/deletion markers.
 - Pin the current-workspace and comparison-reference labels while scrolling long diffs.

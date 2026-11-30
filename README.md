@@ -44,7 +44,7 @@ The generated `.vsix` file is written to the project folder. Before publishing t
 - Review folder/project differences in a dedicated panel with a changed-file list, previous/next navigation, and progress.
 - Filter large changed-file lists; very large diffs use plain text and long blocks can be expanded on demand to keep the panel responsive.
 - Right-click a changed file to copy its relative or absolute path, open it in an editor, or reveal it in the file manager.
-- Navigate between difference hunks inside the current file, separately from moving to another file.
+- Navigate between difference hunks across the project; crossing a file boundary opens the next file at its first difference (or the previous file at its last difference).
 - See working and branch versions side by side, with per-block actions to apply the branch block or keep and mark the working block reviewed.
 - Use green for additions in the current workspace and red for removals relative to the selected branch or tag; pinned side labels remain visible while scrolling long files.
 - See explicit insertion and deletion markers when one side has no lines at the change location.
@@ -86,7 +86,7 @@ This project is distributed under the MIT License. See [LICENSE](./LICENSE).
 3. Open **Run and Debug** (`Ctrl+Shift+D`), select **Run Git Diff Review**, and press `F5`. The launch configuration runs `npm run compile` first and starts a separate Extension Development Host with this extension loaded.
 4. In the new host window, open a Git repository to use as the test project. The easiest safe setup is a disposable repository with at least two branches and a few changed files. You can also use this project if it has suitable branches and changes.
 5. In the host, run **Git Diff Review: Compare Active File with Branch or Tag** from the Command Palette, or right-click a file/folder in Explorer. Select the comparison reference when prompted.
-6. To debug, set breakpoints in `src/extension.ts`, `src/hunkDiff.ts`, `src/reviewPanel.ts`, `src/mergeConflicts.ts`, or `src/mergeResolutionPanel.ts`. The original VS Code window is the extension development environment; the launched window is the Extension Development Host. Use the original window's debugger controls to step, continue, and stop.
+6. To debug, set breakpoints in `src/extension.ts`, `src/hunkDiff.ts`, `src/hunkNavigation.ts`, `src/reviewPanel.ts`, `src/mergeConflicts.ts`, or `src/mergeResolutionPanel.ts`. The original VS Code window is the extension development environment; the launched window is the Extension Development Host. Use the original window's debugger controls to step, continue, and stop.
 
 The extension host's **Output** panel and **Developer: Toggle Developer Tools** are useful for runtime diagnostics. TypeScript compilation errors appear in the original window's **Problems** panel.
 
