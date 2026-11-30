@@ -1,38 +1,41 @@
 # Git Diff Review
 
-Review the working tree against a local or remote-tracking Git branch, or a Git tag, in a dedicated side-by-side review panel.
-The extension UI follows the VS Code display language. English and Simplified Chinese are included; other locales fall back to English.
+English | [中文](https://github.com/odayou/branch-diff-review/blob/master/README_zh.md)
 
-## Requirements
+Review working-tree changes against a local or remote-tracking Git branch, or a Git tag, in a dedicated side-by-side panel. If you are used to IntelliJ IDEA's diff and merge workflow, this extension brings a similar, focused review experience to VS Code.
 
-- Visual Studio Code 1.73.0 or later.
-- Git installed and available on `PATH`.
+## Why install it
 
-## Install
+- **Review diffs the way you think.** Compare working and branch versions side by side, then apply a branch block or keep your own block per hunk instead of editing raw patches.
+- **Handle a whole branch, not just one file.** Pick a branch or tag as the baseline, then review a single file, a folder, or the whole project with a changed-file list, filters, and progress.
+- **Resolve text merge conflicts with confidence.** See current, incoming, and optional base text for each conflict, choose a side or both, edit the result, and stage only the file you resolved after explicit confirmation.
+- **Stay in flow.** Resume the last review after a reload, navigate files and hunks with commands or `F7` / `Shift+F7`, and keep the final diff open until you decide to close it.
 
-After publication, search for **Git Diff Review** in the VS Code Extensions view.
+## Quick start
 
-To install a locally built VSIX, use **Extensions: Install from VSIX...** in VS Code, or run:
+1. Run **Git Diff Review: Compare Active File with Branch or Tag**, or use the editor-title / Explorer context action.
+2. For a whole project, run **Git Diff Review: Compare Folder or Project with Branch or Tag**.
+3. In the review panel, use the actions next to each block to apply the branch version or keep and mark your working block reviewed. Use `F7` / `Shift+F7` to jump between hunks.
+4. When Git reports text conflicts, run **Git Diff Review: Resolve Merge Conflicts** from the Command Palette, or use a conflicted file's Source Control context menu.
+5. After closing the panel or reloading VS Code, run **Git Diff Review: Resume Last Review** to pick up where you left off.
 
-```sh
-code --install-extension git-diff-review-0.1.0.vsix
-```
+## Resolve Merge Conflicts
 
-## Build a VSIX
+When Git reports unresolved text conflicts, this extension opens a panel that lists unresolved files and shows each conflict's current (`ours`), incoming (`theirs`), and—when available—base (`base`) sections. Choose current, incoming, both, or base for a block, then edit the full result directly in the panel. This is an alternative resolution flow; it does not forcibly intercept normal editor opening.
 
-Install the development dependencies and create the package:
+Use **Save Draft** to write the result to the working file without staging it. Once all conflict markers are removed, **Save and Stage Resolved File** asks for confirmation, saves the result, and runs `git add` only for that file. Other conflicted files remain untouched. Binary merge conflicts are not supported; use VS Code or another tool for those.
 
-```sh
-npm ci
-npm test
-npm run package:vsix
-```
+## Notes
 
-Development, tests, and VSIX packaging were verified with Node.js v18.20.2.
+- In branch/tag review, the left side is the working tree and the right side is the selected reference. Unsaved changes in an already-open working file are included. Applying a branch block updates the working editor buffer; use **Save working changes** to persist it. Whole-file adoption saves the selected state. Branch/tag review does not check out branches or change the Git index.
+- Resume state stores one last-review snapshot per workspace, overwritten as progress changes. It contains repository/branch identifiers, file paths, progress, and compact difference fingerprints, but no source contents; fingerprints for obsolete hunks are pruned.
+- Diff calculation uses short-lived temporary copies in the operating system's temp directory, which are removed when the calculation finishes.
+- Syntax highlighting is provided by Highlight.js for recognized file extensions; this lightweight rendering is not the full VS Code language service, and multiline syntax constructs may not color exactly as they do in the native editor.
+- For responsiveness, syntax highlighting is skipped when a file's visible differences exceed 400 lines or 40,000 characters. Difference sides over 400 rendered lines are initially truncated and can be expanded.
+- Explorer context-menu actions and the editor-title compare action are enabled by default and can be hidden independently with `gitDiffReview.showExplorerContextMenu` and `gitDiffReview.showEditorTitleAction`. Command Palette commands remain available.
+- Binary files are skipped in folder/project reviews.
 
-The generated `.vsix` file is written to the project folder. Before publishing to the Marketplace, create a publisher account and replace the placeholder `publisher` value in `package.json` with its exact Marketplace ID. Repository and MIT license metadata are configured; verify the copyright holder in `LICENSE` is correct.
-
-## Features
+## Detailed features
 
 - Compare the active file from the Command Palette or editor title, or a file/folder from Explorer.
 - Resolve text merge conflicts from **Git Diff Review: Resolve Merge Conflicts** or the conflicted file's Source Control context menu.
@@ -55,64 +58,84 @@ The generated `.vsix` file is written to the project folder. Before publishing t
 - See clear messages when there are no text differences or the review is complete.
 - If edits introduce new differences in a processed file, that file returns to the review queue.
 - Keep the final diff open when the review completes; close it only when you choose to.
-- Binary files are skipped in folder/project reviews.
-
-## Resolve Merge Conflicts
-
-When Git reports unresolved text conflicts, run **Git Diff Review: Resolve Merge Conflicts** from the Command Palette, or use the selected conflict file's Source Control context menu. This is an alternative resolution flow; it does not forcibly intercept normal editor opening. The panel lists unresolved files and shows each conflict's current (`ours`), incoming (`theirs`), and—when available—base sections. Choose current, incoming, both, or base for a block, then edit the full result directly in the panel.
-
-Use **Save Draft** to write the current result to the working file without staging it. Once all conflict markers are removed, **Save and Stage Resolved File** asks for confirmation, saves the result, and runs `git add` only for that file. Other conflicted files remain untouched. Binary merge conflicts are not supported; use VS Code or another tool for those.
-
-The branch/tag review panel compares the working tree on the left with the selected reference on the right. Unsaved changes in an already-open working file are included. Applying a branch block updates the working editor buffer; use **Save working changes** to persist it. Whole-file adoption saves the selected state. Branch/tag review does not check out branches or change the Git index. The separate merge-resolution flow stages only the conflict file after you explicitly confirm **Save and Stage Resolved File**.
-Resume state stores one last-review snapshot per workspace, overwritten as progress changes. It contains repository/branch identifiers, file paths, progress, and compact difference fingerprints, but no source contents; fingerprints for obsolete hunks are pruned.
-Diff calculation uses short-lived temporary copies in the operating system's temp directory, which are removed when the calculation finishes.
-Syntax highlighting is provided by Highlight.js for recognized file extensions; this lightweight rendering is not the full VS Code language service, and multiline syntax constructs may not color exactly as they do in the native editor.
-For responsiveness, syntax highlighting is skipped when a file's visible differences exceed 400 lines or 40,000 characters. Difference sides over 400 rendered lines are initially truncated and can be expanded.
-
-The review panel keeps changed files and navigation visible beside the difference blocks. Difference-block actions are next to the corresponding side-by-side block; whole-file actions are separate. Keeping a working block does not change file contents; it marks that block reviewed for the current comparison.
-When every project file has been reviewed or processed, the extension announces completion and leaves the final review panel open.
-Explorer context-menu actions and the editor-title compare action are enabled by default and can be hidden independently with `gitDiffReview.showExplorerContextMenu` and `gitDiffReview.showEditorTitleAction`. Command Palette commands remain available.
+- The review panel keeps changed files and navigation visible beside the difference blocks. Difference-block actions are next to the corresponding side-by-side block; whole-file actions are separate. Keeping a working block does not change file contents; it marks that block reviewed for the current comparison.
+- When every project file has been reviewed or processed, the extension announces completion and leaves the final review panel open.
 
 ## License
 
 This project is distributed under the MIT License. See [LICENSE](./LICENSE).
 
-## Debug the extension
+## Development
 
-### Launch an Extension Development Host
+See [DEVELOP.md](./DEVELOP.md).
 
-1. Open this extension's folder in VS Code.
-2. Run `npm install` once if dependencies are not installed.
-3. Open **Run and Debug** (`Ctrl+Shift+D`), select **Run Git Diff Review**, and press `F5`. The launch configuration runs `npm run compile` first and starts a separate Extension Development Host with this extension loaded.
-4. In the new host window, open a Git repository to use as the test project. The easiest safe setup is a disposable repository with at least two branches and a few changed files. You can also use this project if it has suitable branches and changes.
-5. In the host, run **Git Diff Review: Compare Active File with Branch or Tag** from the Command Palette, or right-click a file/folder in Explorer. Select the comparison reference when prompted.
-6. To debug, set breakpoints in `src/extension.ts`, `src/hunkDiff.ts`, `src/hunkNavigation.ts`, `src/reviewPanel.ts`, `src/mergeConflicts.ts`, or `src/mergeResolutionPanel.ts`. The original VS Code window is the extension development environment; the launched window is the Extension Development Host. Use the original window's debugger controls to step, continue, and stop.
+---
 
-The extension host's **Output** panel and **Developer: Toggle Developer Tools** are useful for runtime diagnostics. TypeScript compilation errors appear in the original window's **Problems** panel.
+## 中文文档
 
-### Rebuild while developing
+在专用的并排审查面板中，将工作区与本地或远程跟踪 Git 分支、或 Git 标签进行比较。如果你习惯 IntelliJ IDEA 的 diff / merge 工作流，这个插件会把类似、专注的审查体验带到 VS Code。
 
-`F5` compiles once before launch. After changing code, run **Terminal: Run Task** → **npm: compile**, or start the watcher in a terminal:
+## 为什么推荐
 
-```powershell
-npm run watch
-```
+- **按你的思路审查差异。** 并排查看工作区与分支版本，对每个差异块应用分支版本，或保留你自己的版本，而不是直接改原始补丁。
+- **处理整个分支，而不只是单个文件。** 选择分支或标签作为基准，可以审查单个文件、文件夹或整个项目，并配有变更文件列表、过滤和进度。
+- **更安心地解决文本合并冲突。** 每个冲突展示当前、传入以及可选的基准文本；选择一侧或两者，编辑结果，并在明确确认后只暂存你解决的文件。
+- **保持工作流不中断。** 重载后恢复上次审查，用命令或 `F7` / `Shift+F7` 在文件和差异块间跳转，最终差异会保持打开直到你主动关闭。
 
-Then use **Developer: Reload Window** in the Extension Development Host to load the latest compiled extension. Stop the debug session when finished.
+## 快速开始
 
-### Quick validation
+1. 运行 **Git Diff Review: Compare Active File with Branch or Tag**，或使用编辑器标题 / 资源管理器右键操作。
+2. 审查整个项目时，运行 **Git Diff Review: Compare Folder or Project with Branch or Tag**。
+3. 在审查面板中，使用每个差异块旁的操作应用分支版本，或保留工作区块并标记为已审查；用 `F7` / `Shift+F7` 在差异块间跳转。
+4. Git 报告文本冲突时，从命令面板运行 **Git Diff Review: Resolve Merge Conflicts**，或使用冲突文件的源代码管理右键菜单。
+5. 关闭面板或重新加载 VS Code 后，运行 **Git Diff Review: Resume Last Review** 继续上次审查。
 
-Run the TypeScript build from the extension folder:
+## 解决合并冲突
 
-```powershell
-npm run compile
-```
+当 Git 报告未解决文本冲突时，插件会打开面板列出未解决文件，并显示每个冲突的当前（`ours`）、传入（`theirs`）以及（如有）基准（`base`）部分。为某个块选择当前、传入、两者或基准版本，然后直接在面板中编辑完整结果。这是另一种解决流程，不会强行拦截正常打开文件。
 
-Run focused tests for difference-block selection and replacement:
+使用 **Save Draft** 可将结果写入工作文件而不暂存。移除所有冲突标记后，**Save and Stage Resolved File** 会先请求确认，保存结果，并仅对该文件执行 `git add`。其他冲突文件不受影响。不支持二进制合并冲突；这类冲突请使用 VS Code 或其他工具处理。
 
-```powershell
-npm test
-```
+## 注意事项
 
-For manual behavior checks, use a disposable Git repository and verify file comparison, folder/project navigation, per-block and whole-file actions, no-difference and completion messages, and binary-file skipping. To test conflict resolution, create a merge conflict in a text file and verify current/incoming/base choices, draft saving, explicit confirmation before staging, and that only the selected conflict file is staged.
+- 分支/标签审查面板左侧为工作区，右侧为所选引用。已打开工作文件中未保存的更改也会包含在内。应用分支块会更新工作编辑器缓冲区；使用 **Save working changes** 可将其持久化。整文件采用会保存所选状态。分支/标签审查不会检出分支，也不会更改 Git 索引。
+- 恢复状态为每个工作区保存一份上次审查快照，并随进度更新而覆盖。其中包含仓库/分支标识、文件路径、进度和紧凑的差异指纹，但不包含源文件内容；已失效差异块的指纹会被清理。
+- 差异计算使用操作系统临时目录中的短期临时副本，计算完成后即删除。
+- 语法高亮由 Highlight.js 针对可识别的扩展名提供；这种轻量渲染并非完整的 VS Code 语言服务，多行语法结构着色可能与原生编辑器不完全一致。
+- 为保证响应速度，当文件可见差异超过 400 行或 40,000 字符时会跳过语法高亮。超过 400 渲染行的差异两侧会先截断，可按需展开。
+- 资源管理器右键菜单操作和编辑器标题比较操作默认启用，可分别通过 `gitDiffReview.showExplorerContextMenu` 和 `gitDiffReview.showEditorTitleAction` 隐藏。命令面板中的命令始终可用。
+- 文件夹/项目审查会跳过二进制文件。
 
+## 详细功能
+
+- 从命令面板或编辑器标题比较当前活动文件，或从资源管理器比较文件/文件夹。
+- 通过 **Git Diff Review: Resolve Merge Conflicts**，或从冲突文件的源代码管理右键菜单，解决文本合并冲突。
+- 对每个冲突块比较当前（`ours`）、传入（`theirs`）以及可选的基准（`base`）文本；选择一侧、两侧或基准版本，并在面板中直接编辑完整结果。
+- 可将草稿保存到工作文件而不暂存，或明确确认 **Save and Stage Resolved File**，对该文件执行 `git add`；必须先移除冲突标记。不支持二进制冲突。
+- 从命令面板运行文件夹/项目命令可比较整个项目。默认使用当前活动编辑器的工作区文件夹；若没有活动编辑器，则使用第一个工作区文件夹；未打开工作区时，使用活动文件所在的 Git 仓库根目录。资源管理器中的操作始终使用所选文件夹。
+- 可选择分支或标签作为比较基准；附注标签会解析到其目标提交。
+- 关闭面板或重新加载 VS Code 后，可通过 **Git Diff Review: Resume Last Review** 恢复工作区中上一次的审查。
+- 在专用面板中审查文件夹/项目差异，包含变更文件列表、上一个/下一个导航和进度显示。
+- 可过滤大型变更文件列表；超大差异使用纯文本显示，长块可按需展开，以保持面板响应速度。
+- 右键变更文件可复制相对或绝对路径、在编辑器中打开，或在文件管理器中显示。
+- 跨项目在差异块之间导航；跨越文件边界时，会在下一个文件的首个差异处（或上一个文件的最后一个差异处）打开。
+- 并排查看工作区版本与分支版本，通过每个差异块的操作应用分支块，或保留工作区块并标记为已审查。
+- 当前工作区中的新增内容用绿色表示，相对于所选分支或标签的删除内容用红色表示；滚动长文件时，固定的侧边标签保持可见。
+- 当某一侧在变更位置没有内容时，会显示明确的插入/删除标记。
+- 审查面板对受支持的文件类型提供基础语法高亮。
+- 保留工作区版本，或明确采用所选分支版本作为当前文件。
+- 在正常 VS Code 编辑器中打开工作文件，获得完整的语言和编辑支持。
+- 在审查面板中保存缓冲区编辑，并用 `F7` / `Shift+F7` 在差异块之间导航。
+- 无文本差异或审查完成时显示明确提示。
+- 如果编辑在处理过的文件中引入新差异，该文件会重新回到审查队列。
+- 审查完成后保持最终差异打开，仅在你选择时关闭。
+- 审查面板将变更文件和导航与差异块并排显示。差异块操作位于对应侧块旁边，整文件操作单独放置。保留工作区块不会改变文件内容；它只是在当前比较中将该块标记为已审查。
+- 当项目中所有文件都已审查或处理，插件会提示完成，并保持最终审查面板打开。
+
+## 许可证
+
+本项目基于 MIT 许可证发布。详见 [LICENSE](./LICENSE)。
+
+## 开发
+
+详见 [DEVELOP.md](./DEVELOP.md)。
