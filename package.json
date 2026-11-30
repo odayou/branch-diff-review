@@ -2,7 +2,7 @@
   "name": "git-diff-review",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "gbytl",
   "icon": "icon.png",
   "repository": {
@@ -118,7 +118,7 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
-    "test": "npm run compile && node --test test/hunkDiff.test.js test/localization.test.js test/mergeConflicts.test.js test/mergeResolutionPanel.test.js test/projectScope.test.js test/reviewState.test.js test/reviewPresentation.test.js test/reviewProgress.test.js test/revisionReferences.test.js test/webviewFormatting.test.js test/webviewFileFiltering.test.js",
+    "test": "npm run compile && node --test test/hunkDiff.test.js test/localization.test.js test/mergeConflicts.test.js test/mergeResolutionPanel.test.js test/projectScope.test.js test/reviewPanel.test.js test/reviewState.test.js test/reviewPresentation.test.js test/reviewProgress.test.js test/revisionReferences.test.js test/webviewFormatting.test.js test/webviewFileFiltering.test.js",
     "vscode:prepublish": "npm run compile",
     "package:vsix": "vsce package",
     "watch": "tsc -watch -p ./"

@@ -46,6 +46,7 @@ The generated `.vsix` file is written to the project folder. Before publishing t
 - Right-click a changed file to copy its relative or absolute path, open it in an editor, or reveal it in the file manager.
 - Navigate between difference hunks inside the current file, separately from moving to another file.
 - See working and branch versions side by side, with per-block actions to apply the branch block or keep and mark the working block reviewed.
+- Use green for additions in the current workspace and red for removals relative to the selected branch or tag; pinned side labels remain visible while scrolling long files.
 - See explicit insertion and deletion markers when one side has no lines at the change location.
 - See basic syntax highlighting for supported file types in the review panel.
 - Keep the working-tree version or explicitly adopt the selected branch version for the current file.

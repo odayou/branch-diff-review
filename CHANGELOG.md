@@ -1,5 +1,11 @@
 # Git Diff Review Changelog
 
+## 0.1.2
+
+- Improve light/dark theme fallback colors for added and removed lines.
+- Keep current-workspace additions green and reference-only lines red, including insertion/deletion markers.
+- Pin the current-workspace and comparison-reference labels while scrolling long diffs.
+
 ## 0.1.0
 
 - Compare working-tree files with local/remote-tracking branches and Git tags.
@@ -8,4 +14,5 @@
 - Add file-list context actions for copying paths, opening files, and revealing containing folders.
 - Add a dedicated merge-conflict panel with per-conflict choices, editable output, and explicit save-and-stage confirmation.
 - Default Command Palette project comparisons to the whole active workspace folder or Git repository, not the active file's containing directory.
+- Color changes by current-workspace add/remove semantics and keep the workspace/reference labels pinned while scrolling.
 - Include English and Simplified Chinese localization.

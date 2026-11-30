@@ -21,8 +21,10 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     reviewed: vscode.l10n.t('Reviewed'),
     keepWorkingBlock: vscode.l10n.t('Keep working block'),
     applyBranchBlock: vscode.l10n.t('Apply branch block'),
-    workingTreeLine: vscode.l10n.t('Working tree · line {0}', '{0}'),
-    branchLine: vscode.l10n.t('Branch · line {0}', '{0}'),
+    currentWorkspace: vscode.l10n.t('Current workspace'),
+    comparisonReference: vscode.l10n.t('Comparison reference'),
+    workingTreeLine: vscode.l10n.t('Current workspace · line {0}', '{0}'),
+    branchLine: vscode.l10n.t('Reference · line {0}', '{0}'),
     comparingWith: vscode.l10n.t('Comparing with {0}', '{0}'),
     filePosition: vscode.l10n.t('{0} · {1}/{2}', '{0}', '{1}', '{2}'),
     allDifferencesProcessed: vscode.l10n.t(
@@ -85,7 +87,6 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     #file-context-menu button { display: block; width: 100%; padding: 6px 10px; text-align: left; color: var(--vscode-menu-foreground, #cccccc); background: transparent; border: 0; }
     #file-context-menu button:hover, #file-context-menu button:focus-visible { background: var(--vscode-menu-selectionBackground, #094771); color: var(--vscode-menu-selectionForeground, #ffffff); }
     main { min-width: 0; overflow: auto; padding: 14px 20px 36px; }
-    .main-toolbar { position: sticky; top: -14px; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; background: var(--vscode-editor-background); }
     #file-title { margin: 8px 0 14px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
     #hunk-progress { margin: -8px 0 12px; color: var(--vscode-descriptionForeground); font-size: 12px; }
     #progress { color: var(--vscode-descriptionForeground); font-size: 12px; }
@@ -110,12 +111,18 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     .side + .side { border-left: 1px solid var(--vscode-panel-border); }
     .side-title { padding: 6px 10px; color: var(--vscode-descriptionForeground); background: var(--vscode-editor-background); border-bottom: 1px solid var(--vscode-panel-border); font-size: 11px; }
     .line { display: flex; width: max-content; min-width: 100%; min-height: 20px; font: 12px/20px var(--vscode-editor-font-family, monospace); white-space: pre; }
-    .line.changed { background: var(--vscode-diffEditor-removedLineBackground, #5a1d1d); }
-    .branch .line.changed { background: var(--vscode-diffEditor-insertedLineBackground, #1e4f2a); }
-    .line.insertion-point { background: var(--vscode-diffEditor-insertedLineBackground, #1e4f2a); border-top: 1px dashed var(--vscode-diffEditor-insertedTextBackground, #2ea04366); border-bottom: 1px dashed var(--vscode-diffEditor-insertedTextBackground, #2ea04366); }
-    .line.deletion-point { background: var(--vscode-diffEditor-removedLineBackground, #5a1d1d); border-top: 1px dashed var(--vscode-diffEditor-removedTextBackground, #f8514966); border-bottom: 1px dashed var(--vscode-diffEditor-removedTextBackground, #f8514966); }
+    .working .line.changed, .branch .line.deletion-point { background: var(--vscode-diffEditor-insertedLineBackground, rgba(46, 160, 67, .18)); }
+    .branch .line.changed, .working .line.insertion-point { background: var(--vscode-diffEditor-removedLineBackground, rgba(248, 81, 73, .18)); }
+    .working .line.insertion-point { border-top: 1px dashed var(--vscode-diffEditor-removedTextBackground, #f8514966); border-bottom: 1px dashed var(--vscode-diffEditor-removedTextBackground, #f8514966); }
+    .branch .line.deletion-point { border-top: 1px dashed var(--vscode-diffEditor-insertedTextBackground, #2ea04366); border-bottom: 1px dashed var(--vscode-diffEditor-insertedTextBackground, #2ea04366); }
     .line.insertion-point .line-number, .line.deletion-point .line-number { color: var(--vscode-editor-foreground); }
     .line.insertion-point .line-content, .line.deletion-point .line-content { color: var(--vscode-editor-foreground); font-style: italic; }
+    .sticky-review-header { position: sticky; top: -14px; z-index: 5; margin: -14px -20px 12px; padding: 14px 20px 8px; background: var(--vscode-editor-background); border-bottom: 1px solid var(--vscode-panel-border); }
+    .main-toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; background: var(--vscode-editor-background); }
+    .comparison-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editorWidget-background); }
+    .comparison-side { min-width: 0; padding: 6px 10px; color: var(--vscode-descriptionForeground); font-size: 11px; overflow-wrap: anywhere; }
+    .comparison-side + .comparison-side { border-left: 1px solid var(--vscode-panel-border); }
+    .comparison-side strong { display: block; color: var(--vscode-foreground); font-size: 12px; font-weight: 600; }
     .line-number { width: 48px; flex: 0 0 48px; padding-right: 8px; color: var(--vscode-editorLineNumber-foreground); text-align: right; user-select: none; }
     .line-content { flex: 0 0 auto; overflow: visible; padding: 0 8px; }
     .hljs-comment, .hljs-quote, .hljs-doctag { color: var(--vscode-debugTokenExpression-name, #6a9955); }
@@ -130,6 +137,9 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     @media (max-width: 760px) {
       .layout { grid-template-columns: minmax(130px, 180px) minmax(0, 1fr); }
       main { padding-left: 10px; padding-right: 10px; }
+      .sticky-review-header { margin-right: -10px; margin-left: -10px; padding-right: 10px; padding-left: 10px; }
+      .comparison-sides { grid-template-columns: minmax(0, 1fr); }
+      .comparison-side + .comparison-side { border-top: 1px solid var(--vscode-panel-border); border-left: 0; }
       .columns { grid-template-columns: minmax(0, 1fr); }
       .side + .side { border-left: 0; border-top: 1px solid var(--vscode-panel-border); }
     }
@@ -151,13 +161,19 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
       <div id="files"></div>
     </aside>
     <main>
-      <div class="main-toolbar">
-        <button class="secondary" data-action="previous-hunk">↑ ${htmlText(labels.previousDifference)}</button>
-        <button class="secondary" data-action="next-hunk">↓ ${htmlText(labels.nextDifference)}</button>
-        <button class="secondary" data-action="open-working-file">${htmlText(labels.openWorkingFile)}</button>
-        <button class="secondary" data-action="save-file">${htmlText(labels.saveWorkingChanges)}</button>
-        <button class="secondary" data-action="keep-file">${htmlText(labels.keepWholeWorkingFile)}</button>
-        <button data-action="adopt-file">${htmlText(labels.adoptWholeBranchFile)}</button>
+      <div class="sticky-review-header">
+        <div class="main-toolbar">
+          <button class="secondary" data-action="previous-hunk">↑ ${htmlText(labels.previousDifference)}</button>
+          <button class="secondary" data-action="next-hunk">↓ ${htmlText(labels.nextDifference)}</button>
+          <button class="secondary" data-action="open-working-file">${htmlText(labels.openWorkingFile)}</button>
+          <button class="secondary" data-action="save-file">${htmlText(labels.saveWorkingChanges)}</button>
+          <button class="secondary" data-action="keep-file">${htmlText(labels.keepWholeWorkingFile)}</button>
+          <button data-action="adopt-file">${htmlText(labels.adoptWholeBranchFile)}</button>
+        </div>
+        <div class="comparison-sides" aria-label="${htmlText(labels.comparisonReference)}">
+          <div class="comparison-side"><strong>${htmlText(labels.currentWorkspace)}</strong></div>
+          <div class="comparison-side"><span>${htmlText(labels.comparisonReference)}</span><strong id="reference-label"></strong></div>
+        </div>
       </div>
       <div id="notice" role="status" hidden></div>
       <div id="performance-notice" role="status" hidden></div>
@@ -403,6 +419,7 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
       if (!state) return;
       busy = false;
       document.getElementById('branch').textContent = format(labels.comparingWith, state.branch);
+      document.getElementById('reference-label').textContent = state.branch;
       document.getElementById('progress').textContent = state.handledCount + '/' + state.files.length;
       document.getElementById('file-title').textContent = format(
         labels.filePosition,
