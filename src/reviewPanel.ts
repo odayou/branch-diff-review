@@ -6,6 +6,7 @@ import { getWebviewFormattingScript } from './webviewFormatting'
 export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
   const labels = {
     title: vscode.l10n.t('Git Diff Review'),
+    preparingComparison: vscode.l10n.t('Preparing comparison…'),
     previousFile: vscode.l10n.t('Previous file'),
     nextFile: vscode.l10n.t('Next file'),
     refreshReview: vscode.l10n.t('Refresh review'),
@@ -92,6 +93,8 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     #file-context-menu button:hover, #file-context-menu button:focus-visible { background: var(--vscode-menu-selectionBackground, #094771); color: var(--vscode-menu-selectionForeground, #ffffff); }
     main { min-width: 0; overflow: auto; padding: 14px 20px 36px; }
     #file-title { margin: 8px 0 14px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+    #loading-state { padding: 24px; color: var(--vscode-descriptionForeground); text-align: center; }
+    #loading-state[hidden] { display: none; }
     #hunk-progress { margin: -8px 0 12px; color: var(--vscode-descriptionForeground); font-size: 12px; }
     #progress { color: var(--vscode-descriptionForeground); font-size: 12px; }
     #notice { margin: 8px 0; padding: 9px 12px; border-left: 3px solid var(--vscode-focusBorder); background: var(--vscode-editorWidget-background); }
@@ -182,6 +185,7 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
       </div>
       <div id="notice" role="status" hidden></div>
       <div id="performance-notice" role="status" hidden></div>
+      <div id="loading-state" role="status" aria-live="polite">${htmlText(labels.preparingComparison)}</div>
       <div id="file-title"></div>
       <div id="hunk-progress"></div>
       <div id="hunks" class="hunks"></div>
@@ -207,7 +211,7 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     const fileSearchHintNode = document.getElementById('file-search-hint');
     const fileContextMenuNode = document.getElementById('file-context-menu');
     const maxVisibleFiles = 100;
-    let busy = false;
+    let busy = true;
     let contextMenuFileIndex;
     let pendingHunkDirection;
 
@@ -451,6 +455,7 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     function render() {
       if (!state) return;
       busy = false;
+      document.getElementById('loading-state').hidden = true;
       document.getElementById('branch').textContent = format(labels.comparingWith, state.branch);
       document.getElementById('reference-label').textContent = state.branch;
       document.getElementById('progress').textContent = state.handledCount + '/' + state.files.length;
@@ -579,6 +584,7 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
         updateButtonState();
       }
     });
+    updateButtonState();
     vscode.postMessage({ type: 'ready' });
   </script>
 </body>

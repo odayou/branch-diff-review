@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
-const { parseRevisionReferences } = require('../out/revisionReferences')
+const { isValidRevisionRef, parseRevisionReferences } = require('../out/revisionReferences')
 
 test('parses local and remote branches and tags into distinct choices', () => {
   const references = parseRevisionReferences([
@@ -19,4 +19,13 @@ test('parses local and remote branches and tags into distinct choices', () => {
     { kind: 'tag', name: 'v1.2.0', ref: 'refs/tags/v1.2.0' },
     { kind: 'tag', name: 'main', ref: 'refs/tags/main' },
   ])
+})
+
+test('validates stored branch and tag references before resolving them', () => {
+  assert.equal(isValidRevisionRef('refs/remotes/origin/master'), true)
+  assert.equal(isValidRevisionRef('refs/heads/feature/topic'), true)
+  assert.equal(isValidRevisionRef('refs/tags/v1.2.0'), true)
+  assert.equal(isValidRevisionRef('refs/heads/../outside'), false)
+  assert.equal(isValidRevisionRef('refs/remotes/origin/master^{commit}'), false)
+  assert.equal(isValidRevisionRef('refs/notes/commits'), false)
 })

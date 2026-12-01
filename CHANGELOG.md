@@ -1,9 +1,16 @@
 # Git Diff Review Changelog
 
+## 0.1.5
+
+- Refresh comparisons against the latest commit of the selected branch or tag, including after fetching remote-tracking refs.
+- Re-evaluate review progress when the selected reference moves, without carrying forward whole-file completion for the previous commit.
+- Show the review panel with a loading state before scanning project files or reading the initial file contents.
+- Open the review panel with a localized loading state before project scanning or initial file reads complete.
+
 ## 0.1.4
 
 - Add manual refresh for the active review from the panel or Command Palette.
-- Rescan the original file/folder/project scope against the selected commit, including dirty open documents, while preserving progress for files that remain in scope.
+- Rescan the original file/folder/project scope against the selected reference, including dirty open documents, while preserving progress for files that remain in scope.
 - Keep automatic refresh for edits in the currently open review file.
 - Clarify that the empty reference-side position marks content added in the current workspace.
 

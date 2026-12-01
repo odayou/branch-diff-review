@@ -10,7 +10,7 @@ import { DiffHunk, parseDiffHunks, replaceHunk } from './hunkDiff'
 import { isStoredReviewState, StoredReviewState } from './reviewState'
 import { canHighlightLines } from './reviewPresentation'
 import { pruneResolvedSignatures, reconcileFileProgress } from './reviewProgress'
-import { parseRevisionReferences } from './revisionReferences'
+import { isValidRevisionRef, parseRevisionReferences } from './revisionReferences'
 import { getReviewHtml } from './reviewPanel'
 import { selectDefaultProjectFolder } from './projectScope'
 import {
@@ -50,6 +50,7 @@ interface ProjectSession {
   singleFile?: boolean
   branch: string
   commit: string
+  referenceRef?: string
   files: string[]
   index: number
   handled: Set<string>
@@ -183,6 +184,7 @@ async function persistReviewSession(session: ProjectSession): Promise<void> {
     root: session.root,
     branch: session.branch,
     commit: session.commit,
+    referenceRef: session.referenceRef,
     scopePath: session.scopePath,
     singleFile: session.singleFile,
     files: [...session.files],
@@ -645,7 +647,7 @@ async function handleReviewMessage(session: ProjectSession, message: unknown): P
 async function selectReference(
   repositoryRoot: string,
   target: 'file' | 'project',
-): Promise<{ branch: string; commit: string } | undefined> {
+): Promise<{ branch: string; commit: string; referenceRef: string } | undefined> {
   const referenceOutput = await runGit(repositoryRoot, [
     'for-each-ref',
     '--format=%(refname)',
@@ -679,7 +681,7 @@ async function selectReference(
   const branch = selected.reference.kind === 'tag'
     ? vscode.l10n.t('Tag: {0}', selected.reference.name)
     : selected.reference.name
-  return { branch, commit }
+  return { branch, commit, referenceRef: selected.reference.ref }
 }
 
 async function openProjectFile(session: ProjectSession, requestedIndex: number): Promise<void> {
@@ -708,6 +710,8 @@ async function openProjectFile(session: ProjectSession, requestedIndex: number):
       ? revisionContents.get(revisionId)!
       : await runGit(session.root, ['show', `${session.commit}:${gitPath}`])
   }
+
+  if (projectSessions.get(session.id) !== session) return
 
   if (branchContent.includes('\0')) {
     void vscode.window.showWarningMessage(vscode.l10n.t('Skipped binary file: {0}', gitPath))
@@ -804,6 +808,7 @@ async function compareFolderWithBranch(folderUri: vscode.Uri): Promise<void> {
     return
   }
 
+  let session: ProjectSession | undefined
   try {
     const stat = await vscode.workspace.fs.stat(folderUri)
     const startPath = stat.type === vscode.FileType.Directory ? folderUri.fsPath : dirname(folderUri.fsPath)
@@ -814,31 +819,38 @@ async function compareFolderWithBranch(folderUri: vscode.Uri): Promise<void> {
     let scopePath = relative(root, stat.type === vscode.FileType.Directory ? folderUri.fsPath : dirname(folderUri.fsPath))
     if (!scopePath || scopePath === '.') scopePath = ''
 
-    const textFiles = await discoverProjectTextFiles(root, selection.commit, scopePath)
-
-    if (!textFiles.length) {
-      void vscode.window.showInformationMessage(
-        vscode.l10n.t('Git Diff Review: No text file differences found for this scope.'),
-      )
-      return
-    }
-
     const sessionId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
-    const session: ProjectSession = {
+    session = {
       id: sessionId,
       root,
       scopePath: scopePath.split(sep).join('/'),
       branch: selection.branch,
       commit: selection.commit,
-      files: textFiles,
+      referenceRef: selection.referenceRef,
+      files: [],
       index: 0,
       handled: new Set<string>(),
       completed: false,
       revisions: new Map<string, string>(),
     }
     projectSessions.set(sessionId, session)
+    activeProjectSessionId = sessionId
+    await createReviewPanel(session)
+
+    const textFiles = await discoverProjectTextFiles(root, selection.commit, scopePath)
+    if (projectSessions.get(sessionId) !== session) return
+    if (!textFiles.length) {
+      session.panel?.dispose()
+      void vscode.window.showInformationMessage(
+        vscode.l10n.t('Git Diff Review: No text file differences found for this scope.'),
+      )
+      return
+    }
+
+    session.files = textFiles
     await openProjectFile(session, 0)
   } catch (error) {
+    session?.panel?.dispose()
     const message = error instanceof Error ? error.message : String(error)
     void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', message))
   }
@@ -850,6 +862,7 @@ async function compareFileWithBranch(fileUri: vscode.Uri): Promise<void> {
     return
   }
 
+  let session: ProjectSession | undefined
   try {
     const filePath = fileUri.fsPath
     const fileStat = await vscode.workspace.fs.stat(fileUri)
@@ -878,20 +891,15 @@ async function compareFileWithBranch(fileUri: vscode.Uri): Promise<void> {
     } catch {
       throw new Error(vscode.l10n.t('"{0}" does not exist in reference "{1}".', gitPath, branch))
     }
-    const content = await runGit(repositoryRoot, ['show', `${commit}:${gitPath}`])
-
-    if (content.includes('\0')) {
-      throw new Error(vscode.l10n.t('This file appears to be binary and cannot be shown in a text diff.'))
-    }
-
     const sessionId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
-    const session: ProjectSession = {
+    session = {
       id: sessionId,
       root: repositoryRoot,
       scopePath: gitPath,
       singleFile: true,
       branch,
       commit,
+      referenceRef: selection.referenceRef,
       files: [gitPath],
       index: 0,
       handled: new Set<string>(),
@@ -899,8 +907,11 @@ async function compareFileWithBranch(fileUri: vscode.Uri): Promise<void> {
       revisions: new Map<string, string>(),
     }
     projectSessions.set(sessionId, session)
+    activeProjectSessionId = sessionId
+    await createReviewPanel(session)
     await openProjectFile(session, 0)
   } catch (error) {
+    session?.panel?.dispose()
     const message = error instanceof Error ? error.message : String(error)
     void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', message))
   }
@@ -979,9 +990,15 @@ async function discoverProjectTextFiles(
 }
 
 async function refreshProjectSession(session: ProjectSession): Promise<void> {
+  const latestCommit = session.referenceRef && isValidRevisionRef(session.referenceRef)
+    ? (await runGit(
+      session.root,
+      ['rev-parse', '--verify', `${session.referenceRef}^{commit}`],
+    )).trim()
+    : session.commit
   const files = await discoverProjectTextFiles(
     session.root,
-    session.commit,
+    latestCommit,
     session.scopePath,
     session.singleFile,
   )
@@ -998,7 +1015,7 @@ async function refreshProjectSession(session: ProjectSession): Promise<void> {
   const progress = reconcileProjectFileProgress({
     files: session.files,
     index: session.index,
-    handled: session.handled,
+    handled: latestCommit === session.commit ? session.handled : new Set<string>(),
   }, files)
   const retainedFiles = new Set(files)
   for (const [gitPath, revisionId] of session.revisions) {
@@ -1007,6 +1024,13 @@ async function refreshProjectSession(session: ProjectSession): Promise<void> {
     revisionContents.delete(revisionId)
     revisionMeta.delete(revisionId)
     resolvedHunks.delete(revisionId)
+  }
+  if (latestCommit !== session.commit) {
+    for (const revisionId of session.revisions.values()) {
+      revisionContents.delete(revisionId)
+      revisionMeta.delete(revisionId)
+    }
+    session.commit = latestCommit
   }
   session.files = progress.files
   session.index = progress.index
@@ -1048,6 +1072,7 @@ async function resumeLastReview(): Promise<void> {
       singleFile: saved.singleFile,
       branch: saved.branch,
       commit: saved.commit,
+      referenceRef: saved.referenceRef,
       files: [...saved.files],
       index: saved.index,
       handled: new Set(saved.handled),
@@ -1062,6 +1087,7 @@ async function resumeLastReview(): Promise<void> {
     }
     projectSessions.set(sessionId, session)
     activeProjectSessionId = sessionId
+    await createReviewPanel(session)
     await openProjectFile(session, session.index)
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)

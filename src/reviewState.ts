@@ -1,11 +1,13 @@
 import { isAbsolute } from 'path'
 import { isValidProjectScopePath } from './projectReviewFiles'
+import { isValidRevisionRef } from './revisionReferences'
 
 export interface StoredReviewState {
   version: 2
   root: string
   branch: string
   commit: string
+  referenceRef?: string
   scopePath?: string
   singleFile?: boolean
   files: string[]
@@ -24,6 +26,7 @@ export function isStoredReviewState(value: unknown): value is StoredReviewState 
     || !isAbsolute(state.root)
     || typeof state.branch !== 'string'
     || typeof state.commit !== 'string'
+    || (state.referenceRef !== undefined && !isValidRevisionRef(state.referenceRef))
     || (state.scopePath !== undefined && !isValidProjectScopePath(state.scopePath))
     || (state.singleFile !== undefined && typeof state.singleFile !== 'boolean')
     || !Array.isArray(state.files)

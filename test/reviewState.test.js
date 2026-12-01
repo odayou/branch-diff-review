@@ -32,3 +32,9 @@ test('accepts legacy states and validates optional refresh scope', () => {
   assert.equal(isStoredReviewState({ ...validState, scopePath: '../outside' }), false)
   assert.equal(isStoredReviewState({ ...validState, singleFile: 'yes' }), false)
 })
+
+test('persists only safe refs for refreshing moving branches or tags', () => {
+  assert.equal(isStoredReviewState({ ...validState, referenceRef: 'refs/remotes/origin/master' }), true)
+  assert.equal(isStoredReviewState({ ...validState, referenceRef: 'refs/tags/v1.2.0' }), true)
+  assert.equal(isStoredReviewState({ ...validState, referenceRef: 'refs/heads/../outside' }), false)
+})

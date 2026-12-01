@@ -4,6 +4,26 @@ export interface RevisionReference {
   ref: string
 }
 
+export function isValidRevisionRef(value: unknown): value is string {
+  if (
+    typeof value !== 'string'
+    || !/^(refs\/heads|refs\/remotes|refs\/tags)\//.test(value)
+    || /[\u0000-\u0020\u007f~^:?*\\[]/.test(value)
+    || value.includes('..')
+    || value.includes('//')
+    || value.includes('@{')
+    || value.endsWith('/')
+    || value.endsWith('.')
+  ) {
+    return false
+  }
+  return value.split('/').every(segment =>
+    segment.length > 0
+    && !segment.startsWith('.')
+    && !segment.toLowerCase().endsWith('.lock'),
+  )
+}
+
 export function parseRevisionReferences(output: string): RevisionReference[] {
   const references: RevisionReference[] = []
   for (const ref of output.split(/\r?\n/).map(line => line.trim()).filter(Boolean)) {
