@@ -1,5 +1,12 @@
 # Git Diff Review Changelog
 
+## 0.1.4
+
+- Add manual refresh for the active review from the panel or Command Palette.
+- Rescan the original file/folder/project scope against the selected commit, including dirty open documents, while preserving progress for files that remain in scope.
+- Keep automatic refresh for edits in the currently open review file.
+- Clarify that the empty reference-side position marks content added in the current workspace.
+
 ## 0.1.2
 
 - Continue previous/next difference navigation across files, landing on the adjacent file's nearest difference.

@@ -24,3 +24,11 @@ test('rejects unsafe paths and inconsistent session indices', () => {
   assert.equal(isStoredReviewState({ ...validState, index: 2 }), false)
   assert.equal(isStoredReviewState({ ...validState, handled: ['missing.ts'] }), false)
 })
+
+test('accepts legacy states and validates optional refresh scope', () => {
+  assert.equal(isStoredReviewState(validState), true)
+  assert.equal(isStoredReviewState({ ...validState, scopePath: '' }), true)
+  assert.equal(isStoredReviewState({ ...validState, scopePath: 'src/components' }), true)
+  assert.equal(isStoredReviewState({ ...validState, scopePath: '../outside' }), false)
+  assert.equal(isStoredReviewState({ ...validState, singleFile: 'yes' }), false)
+})

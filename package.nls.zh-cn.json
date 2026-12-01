@@ -6,6 +6,7 @@
   "configuration.showEditorTitleAction": "在编辑器标题栏显示比较入口。",
   "command.compareActiveFileWithBranch": "Git Diff Review：比较当前文件与分支或标签",
   "command.resumeLastReview": "Git Diff Review：恢复上次审阅",
+  "command.refreshReview": "Git Diff Review：刷新审阅",
   "command.compareFileWithBranch": "Git Diff Review：与分支或标签比较",
   "command.compareFolderWithBranch": "Git Diff Review：比较文件夹或项目与分支或标签",
   "command.nextProjectFile": "Git Diff Review：下一个变更文件",

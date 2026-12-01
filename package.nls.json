@@ -6,6 +6,7 @@
   "configuration.showEditorTitleAction": "Show the compare action in the editor title bar.",
   "command.compareActiveFileWithBranch": "Git Diff Review: Compare Active File with Branch or Tag",
   "command.resumeLastReview": "Git Diff Review: Resume Last Review",
+  "command.refreshReview": "Git Diff Review: Refresh Review",
   "command.compareFileWithBranch": "Git Diff Review: Compare with Branch or Tag",
   "command.compareFolderWithBranch": "Git Diff Review: Compare Folder or Project with Branch or Tag",
   "command.nextProjectFile": "Git Diff Review: Next Changed File",

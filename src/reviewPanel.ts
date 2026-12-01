@@ -8,6 +8,7 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     title: vscode.l10n.t('Git Diff Review'),
     previousFile: vscode.l10n.t('Previous file'),
     nextFile: vscode.l10n.t('Next file'),
+    refreshReview: vscode.l10n.t('Refresh review'),
     changedFiles: vscode.l10n.t('Changed files'),
     previousDifference: vscode.l10n.t('Previous difference'),
     nextDifference: vscode.l10n.t('Next difference'),
@@ -19,7 +20,7 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     adoptWholeBranchFile: vscode.l10n.t('Adopt whole branch file'),
     noLinesOnThisSide: vscode.l10n.t('(no lines on this side)'),
     insertionPoint: vscode.l10n.t('Insert branch changes here'),
-    deletionPoint: vscode.l10n.t('Deleted lines were here'),
+    deletionPoint: vscode.l10n.t('Workspace-only additions are here'),
     difference: vscode.l10n.t('Difference {0}', '{0}'),
     reviewed: vscode.l10n.t('Reviewed'),
     keepWorkingBlock: vscode.l10n.t('Keep working block'),
@@ -154,6 +155,7 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     <div class="toolbar">
       <button class="secondary" data-action="previous-file" title="${htmlText(labels.previousFile)}">← ${htmlText(labels.previousFile)}</button>
       <button class="secondary" data-action="next-file" title="${htmlText(labels.nextFile)}">${htmlText(labels.nextFile)} →</button>
+      <button class="secondary" data-action="refresh-review" title="${htmlText(labels.refreshReview)}">${htmlText(labels.refreshReview)}</button>
     </div>
   </header>
   <div class="layout">
@@ -503,6 +505,7 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
         const action = button.dataset.action;
         if (action === 'previous-file') send('previous-file');
         if (action === 'next-file') send('next-file');
+        if (action === 'refresh-review') send('refresh-review');
         if (action === 'keep-file') send('keep-file');
         if (action === 'adopt-file') send('adopt-file');
         if (action === 'open-working-file') send('open-working-file');

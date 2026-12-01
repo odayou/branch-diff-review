@@ -14,6 +14,10 @@ import { parseRevisionReferences } from './revisionReferences'
 import { getReviewHtml } from './reviewPanel'
 import { selectDefaultProjectFolder } from './projectScope'
 import {
+  isPathInProjectScope,
+  reconcileProjectFileProgress,
+} from './projectReviewFiles'
+import {
   findMergeConflictRegions,
   getUnresolvedMergeConflictCount,
   MergeConflictChoice,
@@ -42,6 +46,8 @@ interface RevisionMeta {
 interface ProjectSession {
   id: string
   root: string
+  scopePath?: string
+  singleFile?: boolean
   branch: string
   commit: string
   files: string[]
@@ -177,6 +183,8 @@ async function persistReviewSession(session: ProjectSession): Promise<void> {
     root: session.root,
     branch: session.branch,
     commit: session.commit,
+    scopePath: session.scopePath,
+    singleFile: session.singleFile,
     files: [...session.files],
     index: session.index,
     handled: [...session.handled],
@@ -558,6 +566,9 @@ async function handleReviewMessage(session: ProjectSession, message: unknown): P
         await openProjectFile(session, nextIndex)
         break
       }
+      case 'refresh-review':
+        await refreshProjectSession(session)
+        break
       case 'next-file':
         if (session.completed) {
           if (session.index < session.files.length - 1) {
@@ -803,44 +814,7 @@ async function compareFolderWithBranch(folderUri: vscode.Uri): Promise<void> {
     let scopePath = relative(root, stat.type === vscode.FileType.Directory ? folderUri.fsPath : dirname(folderUri.fsPath))
     if (!scopePath || scopePath === '.') scopePath = ''
 
-    const diffArgs = ['diff', '--name-status', '--find-renames', `${selection.commit}`, '--']
-    if (scopePath) diffArgs.push(scopePath.split(sep).join('/'))
-    const diffOutput = await runGit(root, diffArgs)
-
-    const files: string[] = []
-    for (const line of diffOutput.split(/\r?\n/)) {
-      if (!line) continue
-      const parts = line.split('\t')
-      const status = parts[0]
-      const gitPath = (status.startsWith('R') || status.startsWith('C') ? parts[2] : parts[1])?.trim()
-      if (gitPath) files.push(gitPath)
-    }
-
-    const untrackedArgs = ['ls-files', '--others', '--exclude-standard', '--']
-    if (scopePath) untrackedArgs.push(scopePath.split(sep).join('/'))
-    const untracked = await runGit(root, untrackedArgs)
-    for (const gitPath of untracked.split(/\r?\n/).map(path => path.trim()).filter(Boolean)) {
-      if (!files.includes(gitPath)) files.push(gitPath)
-    }
-
-    const textFiles: string[] = []
-    for (const gitPath of files) {
-      const fileUri = vscode.Uri.file(join(root, ...gitPath.split('/')))
-      try {
-        const content = await vscode.workspace.fs.readFile(fileUri)
-        if (content.includes(0)) continue
-      } catch {
-        // A deleted file has no working-copy bytes; it may still be text.
-      }
-
-      try {
-        const branchContent = await runGit(root, ['show', `${selection.commit}:${gitPath}`])
-        if (branchContent.includes('\0')) continue
-      } catch {
-        // Added files are not present on the branch.
-      }
-      textFiles.push(gitPath)
-    }
+    const textFiles = await discoverProjectTextFiles(root, selection.commit, scopePath)
 
     if (!textFiles.length) {
       void vscode.window.showInformationMessage(
@@ -853,6 +827,7 @@ async function compareFolderWithBranch(folderUri: vscode.Uri): Promise<void> {
     const session: ProjectSession = {
       id: sessionId,
       root,
+      scopePath: scopePath.split(sep).join('/'),
       branch: selection.branch,
       commit: selection.commit,
       files: textFiles,
@@ -913,6 +888,8 @@ async function compareFileWithBranch(fileUri: vscode.Uri): Promise<void> {
     const session: ProjectSession = {
       id: sessionId,
       root: repositoryRoot,
+      scopePath: gitPath,
+      singleFile: true,
       branch,
       commit,
       files: [gitPath],
@@ -927,6 +904,119 @@ async function compareFileWithBranch(fileUri: vscode.Uri): Promise<void> {
     const message = error instanceof Error ? error.message : String(error)
     void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', message))
   }
+}
+
+async function discoverProjectTextFiles(
+  root: string,
+  commit: string,
+  scopePath?: string,
+  singleFile = false,
+): Promise<string[]> {
+  const diffArgs = ['--literal-pathspecs', 'diff', '--name-status', '--find-renames', commit, '--']
+  if (scopePath) diffArgs.push(scopePath)
+  const diffOutput = await runGit(root, diffArgs)
+  const files: string[] = []
+
+  for (const line of diffOutput.split(/\r?\n/)) {
+    if (!line) continue
+    const parts = line.split('\t')
+    const status = parts[0]
+    const gitPath = (status.startsWith('R') || status.startsWith('C') ? parts[2] : parts[1])?.trim()
+    if (gitPath) files.push(gitPath)
+  }
+
+  const untrackedArgs = ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '--']
+  if (scopePath) untrackedArgs.push(scopePath)
+  const untracked = await runGit(root, untrackedArgs)
+  for (const gitPath of untracked.split(/\r?\n/).map(path => path.trim()).filter(Boolean)) {
+    if (!files.includes(gitPath)) files.push(gitPath)
+  }
+
+  for (const document of vscode.workspace.textDocuments) {
+    if (!document.isDirty || document.uri.scheme !== 'file') continue
+    const filePath = relative(root, document.uri.fsPath)
+    if (
+      !filePath
+      || filePath === '..'
+      || filePath.startsWith(`..${sep}`)
+      || isAbsolute(filePath)
+    ) {
+      continue
+    }
+    const gitPath = filePath.split(sep).join('/')
+    if (
+      isPathInProjectScope(gitPath, scopePath, singleFile)
+      && !files.includes(gitPath)
+    ) {
+      files.push(gitPath)
+    }
+  }
+
+  const textFiles: string[] = []
+  for (const gitPath of files) {
+    if (!isPathInProjectScope(gitPath, scopePath, singleFile)) continue
+    const fileUri = vscode.Uri.file(join(root, ...gitPath.split('/')))
+    try {
+      const document = vscode.workspace.textDocuments.find(
+        openDocument => openDocument.uri.toString() === fileUri.toString(),
+      )
+      if (document ? document.getText().includes('\0') : (await vscode.workspace.fs.readFile(fileUri)).includes(0)) {
+        continue
+      }
+    } catch {
+      // Deleted files have no working-copy bytes; they may still be text.
+    }
+
+    try {
+      const branchContent = await runGit(root, ['show', `${commit}:${gitPath}`])
+      if (branchContent.includes('\0')) continue
+    } catch {
+      // Added files are not present on the reference.
+    }
+    textFiles.push(gitPath)
+  }
+  return textFiles
+}
+
+async function refreshProjectSession(session: ProjectSession): Promise<void> {
+  const files = await discoverProjectTextFiles(
+    session.root,
+    session.commit,
+    session.scopePath,
+    session.singleFile,
+  )
+  if (!files.length) {
+    if (!reviewStateStore) throw new Error(vscode.l10n.t('Review storage is not initialized.'))
+    await reviewStateStore.update(REVIEW_STATE_KEY, undefined)
+    session.panel?.dispose()
+    void vscode.window.showInformationMessage(
+      vscode.l10n.t('Refresh complete. No text file differences remain.'),
+    )
+    return
+  }
+
+  const progress = reconcileProjectFileProgress({
+    files: session.files,
+    index: session.index,
+    handled: session.handled,
+  }, files)
+  const retainedFiles = new Set(files)
+  for (const [gitPath, revisionId] of session.revisions) {
+    if (retainedFiles.has(gitPath)) continue
+    session.revisions.delete(gitPath)
+    revisionContents.delete(revisionId)
+    revisionMeta.delete(revisionId)
+    resolvedHunks.delete(revisionId)
+  }
+  session.files = progress.files
+  session.index = progress.index
+  session.handled = progress.handled
+  session.completed = progress.completed
+  session.notice = vscode.l10n.t('Review refreshed. Found {0} changed text files.', files.length)
+  session.noticeSeverity = undefined
+  await openProjectFile(session, session.index)
+  session.notice = vscode.l10n.t('Review refreshed. Found {0} changed text files.', files.length)
+  await sendReviewState(session)
 }
 
 async function resumeLastReview(): Promise<void> {
@@ -954,6 +1044,8 @@ async function resumeLastReview(): Promise<void> {
     const session: ProjectSession = {
       id: sessionId,
       root: saved.root,
+      scopePath: saved.scopePath,
+      singleFile: saved.singleFile,
       branch: saved.branch,
       commit: saved.commit,
       files: [...saved.files],
@@ -1476,6 +1568,23 @@ export function activate(context: vscode.ExtensionContext): void {
   )
   context.subscriptions.push(
     vscode.commands.registerCommand('gitDiffReview.resumeLastReview', resumeLastReview),
+    vscode.commands.registerCommand('gitDiffReview.refreshReview', async () => {
+      const session = activeProjectSessionId
+        ? projectSessions.get(activeProjectSessionId)
+        : undefined
+      if (!session?.panel) {
+        void vscode.window.showInformationMessage(
+          vscode.l10n.t('Open a Git Diff Review before refreshing it.'),
+        )
+        return
+      }
+      try {
+        await refreshProjectSession(session)
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error)
+        void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', detail))
+      }
+    }),
     vscode.commands.registerCommand(
       'gitDiffReview.nextProjectFile',
       async () => {

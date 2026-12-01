@@ -1,10 +1,13 @@
 import { isAbsolute } from 'path'
+import { isValidProjectScopePath } from './projectReviewFiles'
 
 export interface StoredReviewState {
   version: 2
   root: string
   branch: string
   commit: string
+  scopePath?: string
+  singleFile?: boolean
   files: string[]
   index: number
   handled: string[]
@@ -21,6 +24,8 @@ export function isStoredReviewState(value: unknown): value is StoredReviewState 
     || !isAbsolute(state.root)
     || typeof state.branch !== 'string'
     || typeof state.commit !== 'string'
+    || (state.scopePath !== undefined && !isValidProjectScopePath(state.scopePath))
+    || (state.singleFile !== undefined && typeof state.singleFile !== 'boolean')
     || !Array.isArray(state.files)
     || !state.files.length
     || !state.files.every(isSafeGitPath)

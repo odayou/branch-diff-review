@@ -2,7 +2,7 @@
   "name": "git-diff-review",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "gbytl",
   "icon": "icon.png",
   "repository": {
@@ -21,6 +21,7 @@
   "activationEvents": [
     "onCommand:gitDiffReview.compareActiveFileWithBranch",
     "onCommand:gitDiffReview.resumeLastReview",
+    "onCommand:gitDiffReview.refreshReview",
     "onCommand:gitDiffReview.compareFileWithBranch",
     "onCommand:gitDiffReview.compareFolderWithBranch",
     "onCommand:gitDiffReview.nextProjectFile",
@@ -55,6 +56,10 @@
       {
         "command": "gitDiffReview.resumeLastReview",
         "title": "%command.resumeLastReview%"
+      },
+      {
+        "command": "gitDiffReview.refreshReview",
+        "title": "%command.refreshReview%"
       },
       {
         "command": "gitDiffReview.compareFileWithBranch",
@@ -118,7 +123,7 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
-    "test": "npm run compile && node --test test/hunkDiff.test.js test/hunkNavigation.test.js test/localization.test.js test/mergeConflicts.test.js test/mergeResolutionPanel.test.js test/projectScope.test.js test/reviewPanel.test.js test/reviewState.test.js test/reviewPresentation.test.js test/reviewProgress.test.js test/revisionReferences.test.js test/webviewFormatting.test.js test/webviewFileFiltering.test.js",
+    "test": "npm run compile && node --test test/hunkDiff.test.js test/hunkNavigation.test.js test/localization.test.js test/mergeConflicts.test.js test/mergeResolutionPanel.test.js test/projectReviewFiles.test.js test/projectScope.test.js test/reviewPanel.test.js test/reviewState.test.js test/reviewPresentation.test.js test/reviewProgress.test.js test/revisionReferences.test.js test/webviewFormatting.test.js test/webviewFileFiltering.test.js",
     "vscode:prepublish": "npm run compile",
     "package:vsix": "vsce package",
     "watch": "tsc -watch -p ./"

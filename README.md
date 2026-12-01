@@ -44,6 +44,7 @@ Use **Save Draft** to write the result to the working file without staging it. O
 - Compare a whole project by running the folder/project command from the Command Palette. It defaults to the active editor's workspace folder, or the first workspace folder if no editor is active; without an open workspace, it uses the active file's Git repository root. Explorer actions continue to use the selected folder.
 - Choose either a branch or tag as the comparison baseline; annotated tags are resolved to their target commit.
 - Resume the last review in the workspace from **Git Diff Review: Resume Last Review** after closing the panel or reloading VS Code.
+- Refresh the current file/folder/project review on demand with the panel button or **Git Diff Review: Refresh Review**; edits to the open file continue to refresh automatically.
 - Review folder/project differences in a dedicated panel with a changed-file list, previous/next navigation, and progress.
 - Filter large changed-file lists; very large diffs use plain text and long blocks can be expanded on demand to keep the panel responsive.
 - Right-click a changed file to copy its relative or absolute path, open it in an editor, or reveal it in the file manager.
@@ -57,6 +58,7 @@ Use **Save Draft** to write the result to the working file without staging it. O
 - Save buffer edits from the review panel, and navigate hunks with `F7` / `Shift+F7`.
 - See clear messages when there are no text differences or the review is complete.
 - If edits introduce new differences in a processed file, that file returns to the review queue.
+- Refresh the project file list manually after adding, deleting, or staging files; unchanged review progress is retained and newly changed files, including dirty open documents, are added. Refresh stays pinned to the commit selected when the review began; restart the comparison to use a newer branch or tag commit.
 - Keep the final diff open when the review completes; close it only when you choose to.
 - The review panel keeps changed files and navigation visible beside the difference blocks. Difference-block actions are next to the corresponding side-by-side block; whole-file actions are separate. Keeping a working block does not change file contents; it marks that block reviewed for the current comparison.
 - When every project file has been reviewed or processed, the extension announces completion and leaves the final review panel open.

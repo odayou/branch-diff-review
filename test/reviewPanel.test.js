@@ -32,6 +32,8 @@ test('uses workspace-relative diff colors and keeps comparison-side labels visib
   assert.match(html, /\.sticky-review-header \{ position: sticky/)
   assert.match(html, />Current workspace<\/strong>/)
   assert.match(html, /id="reference-label"/)
+  assert.match(html, /Workspace-only additions are here/)
   assert.match(script, /send\('navigate-hunk', \{ direction \}\)/)
   assert.match(script, /pendingHunkDirection === 'next' \? 0 : state\.hunks\.length - 1/)
+  assert.match(html, /data-action="refresh-review"/)
 })
