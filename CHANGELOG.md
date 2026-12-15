@@ -1,5 +1,11 @@
 # Git Diff Review Changelog
 
+## 0.1.6
+
+- Allow selecting a different branch or tag directly from the review panel.
+- Keep the review scope and working-tree contents when changing targets, and reset progress for the new comparison.
+- Keep the panel open and show an explicit empty state when the selected target has no text-file differences.
+
 ## 0.1.5
 
 - Refresh comparisons against the latest commit of the selected branch or tag, including after fetching remote-tracking refs.

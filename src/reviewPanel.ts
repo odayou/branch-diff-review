@@ -28,6 +28,8 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     applyBranchBlock: vscode.l10n.t('Apply branch block'),
     currentWorkspace: vscode.l10n.t('Current workspace'),
     comparisonReference: vscode.l10n.t('Comparison reference'),
+    changeComparisonTarget: vscode.l10n.t('Change comparison target'),
+    noTextDifferencesForTarget: vscode.l10n.t('No text file differences for this comparison target.'),
     workingTreeLine: vscode.l10n.t('Current workspace · line {0}', '{0}'),
     branchLine: vscode.l10n.t('Reference · line {0}', '{0}'),
     comparingWith: vscode.l10n.t('Comparing with {0}', '{0}'),
@@ -130,6 +132,8 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     .comparison-side { min-width: 0; padding: 6px 10px; color: var(--vscode-descriptionForeground); font-size: 11px; overflow-wrap: anywhere; }
     .comparison-side + .comparison-side { border-left: 1px solid var(--vscode-panel-border); }
     .comparison-side strong { display: block; color: var(--vscode-foreground); font-size: 12px; font-weight: 600; }
+    .comparison-side .target-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .comparison-side .target-row button { flex: 0 0 auto; padding: 2px 6px; color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground); font-size: 11px; }
     .line-number { width: 48px; flex: 0 0 48px; padding-right: 8px; color: var(--vscode-editorLineNumber-foreground); text-align: right; user-select: none; }
     .line-content { flex: 0 0 auto; overflow: visible; padding: 0 8px; }
     .hljs-comment, .hljs-quote, .hljs-doctag { color: var(--vscode-debugTokenExpression-name, #6a9955); }
@@ -180,7 +184,13 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
         </div>
         <div class="comparison-sides" aria-label="${htmlText(labels.comparisonReference)}">
           <div class="comparison-side"><strong>${htmlText(labels.currentWorkspace)}</strong></div>
-          <div class="comparison-side"><span>${htmlText(labels.comparisonReference)}</span><strong id="reference-label"></strong></div>
+          <div class="comparison-side">
+            <div class="target-row">
+              <span>${htmlText(labels.comparisonReference)}</span>
+              <button data-action="change-reference" title="${htmlText(labels.changeComparisonTarget)}">${htmlText(labels.changeComparisonTarget)}</button>
+            </div>
+            <strong id="reference-label"></strong>
+          </div>
         </div>
       </div>
       <div id="notice" role="status" hidden></div>
@@ -442,14 +452,21 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
     function updateButtonState() {
       document.querySelectorAll('button').forEach(button => { button.disabled = busy; });
       if (busy || !state) return;
-      document.querySelector('[data-action="open-working-file"]').disabled = !state.workingExists;
-      document.querySelector('[data-action="save-file"]').disabled = !state.workingDirty;
-      document.querySelector('[data-action="previous-file"]').disabled = state.currentIndex === 0;
-      document.querySelector('[data-action="next-file"]').disabled = state.completed && state.currentIndex === state.files.length - 1;
+      document.querySelector('[data-action="open-working-file"]').disabled =
+        !state.files.length || !state.workingExists;
+      document.querySelector('[data-action="save-file"]').disabled =
+        !state.files.length || !state.workingDirty;
+      document.querySelector('[data-action="keep-file"]').disabled = !state.files.length;
+      document.querySelector('[data-action="adopt-file"]').disabled = !state.files.length;
+      document.querySelector('[data-action="previous-file"]').disabled =
+        !state.files.length || state.currentIndex === 0;
+      document.querySelector('[data-action="next-file"]').disabled =
+        !state.files.length || (state.completed && state.currentIndex === state.files.length - 1);
       document.querySelector('[data-action="previous-hunk"]').disabled =
         currentHunk === 0 && state.currentIndex === 0;
       document.querySelector('[data-action="next-hunk"]').disabled =
-        currentHunk >= state.hunks.length - 1 && state.currentIndex === state.files.length - 1;
+        !state.files.length
+        || (currentHunk >= state.hunks.length - 1 && state.currentIndex === state.files.length - 1);
     }
 
     function render() {
@@ -459,12 +476,9 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
       document.getElementById('branch').textContent = format(labels.comparingWith, state.branch);
       document.getElementById('reference-label').textContent = state.branch;
       document.getElementById('progress').textContent = state.handledCount + '/' + state.files.length;
-      document.getElementById('file-title').textContent = format(
-        labels.filePosition,
-        state.currentPath,
-        state.currentIndex + 1,
-        state.files.length,
-      );
+      document.getElementById('file-title').textContent = state.files.length
+        ? format(labels.filePosition, state.currentPath, state.currentIndex + 1, state.files.length)
+        : '';
       document.getElementById('hunk-progress').textContent = format(
         labels.hunkProgress,
         state.hunkProgress.resolved,
@@ -480,9 +494,13 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
       state.hunks.forEach((hunk, index) => hunksNode.append(renderHunk(hunk, index)));
       const empty = document.getElementById('empty-state');
       empty.hidden = state.hunks.length > 0;
-      empty.textContent = state.hunks.length ? '' : (state.completed
-        ? labels.allDifferencesProcessed
-        : labels.noDifferenceBlocks);
+      empty.textContent = state.hunks.length
+        ? ''
+        : state.emptyReview
+          ? labels.noTextDifferencesForTarget
+          : state.completed
+            ? labels.allDifferencesProcessed
+            : labels.noDifferenceBlocks;
       currentHunk = Math.min(currentHunk, Math.max(state.hunks.length - 1, 0));
       updateButtonState();
     }
@@ -511,6 +529,7 @@ export function getReviewHtml(webview: vscode.Webview, nonce: string): string {
         if (action === 'previous-file') send('previous-file');
         if (action === 'next-file') send('next-file');
         if (action === 'refresh-review') send('refresh-review');
+        if (action === 'change-reference') send('change-reference');
         if (action === 'keep-file') send('keep-file');
         if (action === 'adopt-file') send('adopt-file');
         if (action === 'open-working-file') send('open-working-file');

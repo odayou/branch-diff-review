@@ -199,8 +199,31 @@ async function persistReviewSession(session: ProjectSession): Promise<void> {
 async function sendReviewState(session: ProjectSession, knownHunks?: DiffHunk[]): Promise<void> {
   cancelPendingDocumentRefresh()
   const panel = session.panel
+  if (!panel) return
+  if (!session.files.length) {
+    await panel.webview.postMessage({
+      type: 'state',
+      branch: session.branch,
+      files: [],
+      currentPath: '',
+      currentIndex: 0,
+      workingExists: false,
+      workingDirty: false,
+      handledCount: 0,
+      completed: false,
+      emptyReview: true,
+      hunkProgress: { resolved: 0, total: 0 },
+      notice: session.notice,
+      noticeSeverity: session.noticeSeverity,
+      highlightingSkipped: false,
+      hunks: [],
+    })
+    if (reviewStateStore) await reviewStateStore.update(REVIEW_STATE_KEY, undefined)
+    if (activeProjectSessionId === session.id) projectStatusBar?.hide()
+    return
+  }
   const revisionId = session.currentRevisionId
-  if (!panel || !revisionId) return
+  if (!revisionId) return
 
   const gitPath = session.files[session.index]
   const fileUri = vscode.Uri.file(join(session.root, ...gitPath.split('/')))
@@ -571,6 +594,9 @@ async function handleReviewMessage(session: ProjectSession, message: unknown): P
       case 'refresh-review':
         await refreshProjectSession(session)
         break
+      case 'change-reference':
+        await changeComparisonReference(session)
+        break
       case 'next-file':
         if (session.completed) {
           if (session.index < session.files.length - 1) {
@@ -684,6 +710,64 @@ async function selectReference(
   return { branch, commit, referenceRef: selected.reference.ref }
 }
 
+function clearSessionRevisionData(session: ProjectSession): void {
+  for (const revisionId of session.revisions.values()) {
+    revisionContents.delete(revisionId)
+    revisionMeta.delete(revisionId)
+    resolvedHunks.delete(revisionId)
+  }
+  session.revisions.clear()
+  session.currentRevisionId = undefined
+}
+
+async function changeComparisonReference(session: ProjectSession): Promise<void> {
+  const selection = await selectReference(
+    session.root,
+    session.singleFile ? 'file' : 'project',
+  )
+  if (!selection) {
+    await session.panel?.webview.postMessage({ type: 'action-complete' })
+    return
+  }
+
+  if (
+    selection.referenceRef === session.referenceRef
+    && selection.commit === session.commit
+  ) {
+    await session.panel?.webview.postMessage({ type: 'action-complete' })
+    return
+  }
+
+  const files = await discoverProjectTextFiles(
+    session.root,
+    selection.commit,
+    session.scopePath,
+    session.singleFile,
+  )
+  if (projectSessions.get(session.id) !== session) return
+
+  clearSessionRevisionData(session)
+  session.branch = selection.branch
+  session.commit = selection.commit
+  session.referenceRef = selection.referenceRef
+  session.files = files
+  session.index = 0
+  session.handled = new Set<string>()
+  session.completed = false
+  session.notice = files.length
+    ? vscode.l10n.t('Comparison target changed. Review progress has been reset.')
+    : vscode.l10n.t('No text file differences for this comparison target.')
+  session.noticeSeverity = undefined
+
+  if (files.length) {
+    await openProjectFile(session, 0)
+    session.notice = vscode.l10n.t('Comparison target changed. Review progress has been reset.')
+    session.noticeSeverity = undefined
+  }
+  await sendReviewState(session)
+  updateProjectStatusBar(session)
+}
+
 async function openProjectFile(session: ProjectSession, requestedIndex: number): Promise<void> {
   if (!session.files.length) {
     void vscode.window.showInformationMessage(
@@ -749,6 +833,10 @@ function cancelPendingDocumentRefresh(): void {
 }
 
 function updateProjectStatusBar(session: ProjectSession): void {
+  if (!session.files.length) {
+    projectStatusBar?.hide()
+    return
+  }
   if (!projectStatusBar) {
     projectStatusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100)
     projectStatusBar.command = 'gitDiffReview.openProjectChanges'
@@ -1003,12 +1091,15 @@ async function refreshProjectSession(session: ProjectSession): Promise<void> {
     session.singleFile,
   )
   if (!files.length) {
-    if (!reviewStateStore) throw new Error(vscode.l10n.t('Review storage is not initialized.'))
-    await reviewStateStore.update(REVIEW_STATE_KEY, undefined)
-    session.panel?.dispose()
-    void vscode.window.showInformationMessage(
-      vscode.l10n.t('Refresh complete. No text file differences remain.'),
-    )
+    clearSessionRevisionData(session)
+    session.commit = latestCommit
+    session.files = []
+    session.index = 0
+    session.handled.clear()
+    session.completed = false
+    session.notice = vscode.l10n.t('Refresh complete. No text file differences remain.')
+    session.noticeSeverity = undefined
+    await sendReviewState(session)
     return
   }
 
@@ -1017,20 +1108,18 @@ async function refreshProjectSession(session: ProjectSession): Promise<void> {
     index: session.index,
     handled: latestCommit === session.commit ? session.handled : new Set<string>(),
   }, files)
-  const retainedFiles = new Set(files)
-  for (const [gitPath, revisionId] of session.revisions) {
-    if (retainedFiles.has(gitPath)) continue
-    session.revisions.delete(gitPath)
-    revisionContents.delete(revisionId)
-    revisionMeta.delete(revisionId)
-    resolvedHunks.delete(revisionId)
-  }
   if (latestCommit !== session.commit) {
-    for (const revisionId of session.revisions.values()) {
+    clearSessionRevisionData(session)
+    session.commit = latestCommit
+  } else {
+    const retainedFiles = new Set(files)
+    for (const [gitPath, revisionId] of session.revisions) {
+      if (retainedFiles.has(gitPath)) continue
+      session.revisions.delete(gitPath)
       revisionContents.delete(revisionId)
       revisionMeta.delete(revisionId)
+      resolvedHunks.delete(revisionId)
     }
-    session.commit = latestCommit
   }
   session.files = progress.files
   session.index = progress.index

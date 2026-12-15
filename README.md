@@ -43,6 +43,7 @@ Use **Save Draft** to write the result to the working file without staging it. O
 - Save a draft to the working file without staging, or explicitly confirm **Save and Stage Resolved File** to run `git add` for that file; conflict markers must be removed first. Binary conflicts are not supported.
 - Compare a whole project by running the folder/project command from the Command Palette. It defaults to the active editor's workspace folder, or the first workspace folder if no editor is active; without an open workspace, it uses the active file's Git repository root. Explorer actions continue to use the selected folder.
 - Choose either a branch or tag as the comparison baseline; annotated tags are resolved to their target commit.
+- Click **Change target** beside the pinned comparison reference in the review panel to choose another branch or tag; the scope and working-tree contents stay in place, while review progress is reset for the new target.
 - Resume the last review in the workspace from **Git Diff Review: Resume Last Review** after closing the panel or reloading VS Code.
 - Refresh the current file/folder/project review on demand with the panel button or **Git Diff Review: Refresh Review**; edits to the open file continue to refresh automatically.
 - Review folder/project differences in a dedicated panel with a changed-file list, previous/next navigation, and progress.
