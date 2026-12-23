@@ -1,5 +1,11 @@
 # Git Diff Review Changelog
 
+## 0.1.7
+
+- Show the editor-title compare action only when the active Git file has uncommitted changes.
+- Fix the editor-title compare action not appearing for changed files by reading file URIs from the Git extension API correctly.
+- Confirm file status directly with Git and display the editor-title action as a toolbar button.
+
 ## 0.1.6
 
 - Allow selecting a different branch or tag directly from the review panel.

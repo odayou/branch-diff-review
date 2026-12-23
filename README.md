@@ -32,7 +32,7 @@ Use **Save Draft** to write the result to the working file without staging it. O
 - Diff calculation uses short-lived temporary copies in the operating system's temp directory, which are removed when the calculation finishes.
 - Syntax highlighting is provided by Highlight.js for recognized file extensions; this lightweight rendering is not the full VS Code language service, and multiline syntax constructs may not color exactly as they do in the native editor.
 - For responsiveness, syntax highlighting is skipped when a file's visible differences exceed 400 lines or 40,000 characters. Difference sides over 400 rendered lines are initially truncated and can be expanded.
-- Explorer context-menu actions and the editor-title compare action are enabled by default and can be hidden independently with `gitDiffReview.showExplorerContextMenu` and `gitDiffReview.showEditorTitleAction`. Command Palette commands remain available.
+- Explorer context-menu actions are enabled by default. The editor-title compare action appears only when the active file has uncommitted changes, and can be disabled with `gitDiffReview.showEditorTitleAction`. Command Palette commands remain available.
 - Binary files are skipped in folder/project reviews.
 
 ## Detailed features

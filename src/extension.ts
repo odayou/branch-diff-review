@@ -25,9 +25,15 @@ import {
   resolveMergeConflict,
 } from './mergeConflicts'
 import { getMergeResolutionHtml } from './mergeResolutionPanel'
+import {
+  getRepositoryRelativePath,
+  getEditorTitleRepositoryState,
+  hasUncommittedChanges,
+} from './editorTitleAction'
 
 const execFileAsync = promisify(execFile)
 const REVIEW_STATE_KEY = 'gitDiffReview.lastReview'
+const EDITOR_TITLE_ACTION_CONTEXT = 'gitDiffReview.activeFileHasUncommittedChanges'
 const revisionContents = new Map<string, string>()
 const revisionMeta = new Map<string, RevisionMeta>()
 const resolvedHunks = new Map<string, Set<string>>()
@@ -90,6 +96,32 @@ type GitCommandError = Error & {
   stdout?: string
 }
 
+interface GitResourceState {
+  uri: vscode.Uri
+}
+
+interface GitRepositoryState {
+  workingTreeChanges: GitResourceState[]
+  indexChanges: GitResourceState[]
+  mergeChanges?: GitResourceState[]
+  onDidChange: vscode.Event<void>
+}
+
+interface GitRepository {
+  rootUri: vscode.Uri
+  state: GitRepositoryState
+}
+
+interface GitApi {
+  repositories: GitRepository[]
+  onDidOpenRepository: vscode.Event<GitRepository>
+  onDidCloseRepository: vscode.Event<GitRepository>
+}
+
+interface GitExtensionExports {
+  getAPI(version: 1): GitApi
+}
+
 async function runGit(cwd: string, args: string[]): Promise<string> {
   try {
     const result = await execFileAsync('git', args, {
@@ -108,6 +140,93 @@ async function runGit(cwd: string, args: string[]): Promise<string> {
     }
     throw new Error(gitError.stderr?.trim() || gitError.message)
   }
+}
+
+async function initializeEditorTitleAction(context: vscode.ExtensionContext): Promise<void> {
+  await vscode.commands.executeCommand('setContext', EDITOR_TITLE_ACTION_CONTEXT, false)
+  const gitExtension = vscode.extensions.getExtension<GitExtensionExports>('vscode.git')
+  if (!gitExtension) return
+
+  const git = gitExtension.isActive
+    ? gitExtension.exports
+    : await gitExtension.activate()
+  const api = git.getAPI(1)
+  let refreshGeneration = 0
+  const refreshContext = async (): Promise<void> => {
+    const generation = ++refreshGeneration
+    const editor = vscode.window.activeTextEditor
+    const document = editor?.document
+    const repositories = api.repositories.map(repository => ({
+      repository,
+      state: getEditorTitleRepositoryState({
+        rootPath: repository.rootUri.fsPath,
+        workingTreeChanges: repository.state.workingTreeChanges,
+        indexChanges: repository.state.indexChanges,
+        mergeChanges: repository.state.mergeChanges,
+      }),
+    }))
+    let hasChanges = Boolean(
+      document
+      && document.uri.scheme === 'file'
+      && hasUncommittedChanges(
+        document.uri.fsPath,
+        document.isDirty,
+        repositories.map(repository => repository.state),
+      ),
+    )
+    if (!hasChanges && document?.uri.scheme === 'file') {
+      const repository = repositories.find(candidate =>
+        getRepositoryRelativePath(candidate.state.rootPath, document.uri.fsPath) !== undefined,
+      )
+      if (repository) {
+        const relativePath = getRepositoryRelativePath(
+          repository.state.rootPath,
+          document.uri.fsPath,
+        )
+        if (relativePath === undefined) throw new Error('Could not resolve the active file path.')
+        const status = await runGit(repository.state.rootPath, [
+          'status',
+          '--porcelain=v1',
+          '--untracked-files=all',
+          '--',
+          `:(literal)${relativePath}`,
+        ])
+        hasChanges = status.length > 0
+      }
+    }
+    if (generation !== refreshGeneration) return
+    void vscode.commands.executeCommand(
+      'setContext',
+      EDITOR_TITLE_ACTION_CONTEXT,
+      hasChanges,
+    )
+  }
+
+  const scheduleRefresh = (): void => {
+    void refreshContext().catch(error => {
+      const detail = error instanceof Error ? error.message : String(error)
+      void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', detail))
+    })
+  }
+  const watchRepository = (repository: GitRepository): void => {
+    context.subscriptions.push(repository.state.onDidChange(scheduleRefresh))
+  }
+  api.repositories.forEach(watchRepository)
+  context.subscriptions.push(
+    api.onDidOpenRepository(repository => {
+      watchRepository(repository)
+      scheduleRefresh()
+    }),
+    api.onDidCloseRepository(scheduleRefresh),
+    vscode.window.onDidChangeActiveTextEditor(scheduleRefresh),
+    vscode.workspace.onDidChangeTextDocument(event => {
+      if (event.document === vscode.window.activeTextEditor?.document) scheduleRefresh()
+    }),
+    vscode.workspace.onDidSaveTextDocument(document => {
+      if (document === vscode.window.activeTextEditor?.document) scheduleRefresh()
+    }),
+  )
+  scheduleRefresh()
 }
 
 async function calculateDiffHunks(
@@ -1662,6 +1781,10 @@ async function resolveMergeConflicts(argument?: unknown): Promise<void> {
 
 export function activate(context: vscode.ExtensionContext): void {
   reviewStateStore = context.workspaceState
+  void initializeEditorTitleAction(context).catch(error => {
+    const detail = error instanceof Error ? error.message : String(error)
+    void vscode.window.showErrorMessage(vscode.l10n.t('Git Diff Review: {0}', detail))
+  })
   context.subscriptions.push(
     vscode.workspace.onDidChangeTextDocument(event => {
       if (!activeProjectSessionId) return

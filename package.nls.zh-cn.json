@@ -3,7 +3,7 @@
   "description": "逐文件、逐差异块审阅工作区与 Git 分支或标签之间的变更。",
   "configuration.title": "Git 差异审阅",
   "configuration.showExplorerContextMenu": "在资源管理器右键菜单中显示文件和文件夹比较入口。",
-  "configuration.showEditorTitleAction": "在编辑器标题栏显示比较入口。",
+  "configuration.showEditorTitleAction": "当前文件存在未提交更改时，在编辑器标题栏显示比较入口。",
   "command.compareActiveFileWithBranch": "Git Diff Review：比较当前文件与分支或标签",
   "command.resumeLastReview": "Git Diff Review：恢复上次审阅",
   "command.refreshReview": "Git Diff Review：刷新审阅",

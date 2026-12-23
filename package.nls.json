@@ -3,7 +3,7 @@
   "description": "Review working-tree changes against a Git branch or tag, file by file and hunk by hunk.",
   "configuration.title": "Git Diff Review",
   "configuration.showExplorerContextMenu": "Show file and folder comparison actions in Explorer context menus.",
-  "configuration.showEditorTitleAction": "Show the compare action in the editor title bar.",
+  "configuration.showEditorTitleAction": "Show the editor title compare action when the active file has uncommitted changes.",
   "command.compareActiveFileWithBranch": "Git Diff Review: Compare Active File with Branch or Tag",
   "command.resumeLastReview": "Git Diff Review: Resume Last Review",
   "command.refreshReview": "Git Diff Review: Refresh Review",
